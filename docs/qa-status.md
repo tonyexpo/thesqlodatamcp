@@ -11,7 +11,7 @@ earlier dated reports are in Git history.
 | Milestone 1 foundation + QA repair gates | `f16f653` → fixes | CHANGES_REQUIRED, then fixed | TS-03/04/07, TS2-01/02, TS3-01/02/03 closed with regressions. |
 | CQM structural slice (ADR 0016) | `2f63e58` | PASS | 359 tests incl. 2 real SQL integration; exact-source CI. |
 | Phase A (SQL-A1…A4) | checkpoint A (`85d7eca` + docs) | PASS with findings | Returned SQL7-01 (medium) and SQL7-02/03/04 (low), all fixed in `89bbcef`. |
-| Phase A′ (SQL7-01…04, SQL-A5, SQL-A6a) and SQL-01c | `89bbcef`, `4df04ac` | **Not yet reviewed** | First adversarial QA to run with the next authorized range. |
+| Phase A′ (SQL7-01…04, SQL-A5, SQL-A6a) and SQL-01c | `d51c117` | **PASS_WITH_MINORS** | QA0 2026-11-30: 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized; no P0/P1; QA8-01…05 deferred. |
 
 ## Open and deferred findings
 
@@ -25,3 +25,8 @@ earlier dated reports are in Git history.
 | ADR-0014-LIM | P2 | ADR 0014 | Unbounded active-revision materialization; single-caller bootstrap. | SQL-07 | DEFERRED |
 | DCR | P2 | ADR 0003 spike | No RFC 7591 registration in OpenIddict; needs a bounded, tested endpoint. | SQL-10 | DEFERRED |
 | TS-08/09/10 | P3 | QA 2026-11-02 / `dbe98fb` | Ordinal hash policy, dotted identifiers, supply-chain automation. | SQL-15 | DEFERRED |
+| QA8-01 | P2 | QA0 2026-11-30 / `d51c117` | External-server mode runs the two real-SQL test classes in parallel against the fixed `TheSqlODataMcp_TestCatalog`; one drops the other's database. Fix in M2 preparation (S0) before relying on the local SQL gate. | SQL-01a (S0) | DEFERRED |
+| QA8-02 | P2 | QA0 2026-11-30 / `d51c117` | `CqmJson.Serialize` keeps the 64-level writer, so a query accepted with `MaxJsonDepth > 64` cannot round-trip. No production caller yet. | SQL-01a | DEFERRED |
+| QA8-03 | P2 | QA0 2026-11-30 / `d51c117` | Raising `MaxJsonDepth` exposes quadratic path-string memory/time; a sub-1 MiB deep document can exhaust memory. The default depth is safe. | SQL-01a | DEFERRED |
+| QA8-04 | P3 | QA0 2026-11-30 / `d51c117` | ADR 0016 says CQM schema evaluation is serialized with a lock; the implementation uses a per-thread schema. Behaviour is safe; the wording is stale. | SQL-01a | DEFERRED |
+| QA8-05 | P3 | QA0 2026-11-30 / `d51c117` | `CatalogBoundaryTests` inspects only exported/public members; an internal reference to `MergedCatalog`/`TechnicalCatalog` would not be caught. No such reference exists today. | SQL-01a | DEFERRED |

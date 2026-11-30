@@ -129,7 +129,7 @@ Never rewrite an accepted ADR: supersede it with a new one and add the row.
 
 **Stack.** .NET 10, SDK pinned in `global.json` (10.0.110, `latestPatch`): if that SDK band is not installed, commands
 run inside the repository fail SDK resolution — install it or report the limitation, do not edit `global.json`.
-Docker for the real SQL Server tests; check `docker info` and free disk before relying on them locally.
+Docker for Testcontainers is a fallback; the local real SQL Server is the VM `sql1`.
 
 **Local gates** (repository root):
 
@@ -139,15 +139,21 @@ dotnet build thesqlodatamcp.slnx --no-restore                 # warnings are err
 dotnet test thesqlodatamcp.slnx --no-build --no-restore --filter "Category!=SqlServerIntegration"
 dotnet format thesqlodatamcp.slnx --verify-no-changes --no-restore
 bash eng/verify-markdown-links.sh                            # every Markdown link in the repo must resolve
-# real SQL Server (Docker required):
+# real SQL Server (local VM `sql1`; Testcontainers is only a fallback):
 dotnet test spikes/platform/sqlserver-tests/SqlServerTests.ApiSpike.csproj --filter "Category=FixtureStatic"
-dotnet test tests/TheSqlODataMcp.IntegrationTests/TheSqlODataMcp.IntegrationTests.csproj --filter "Category=SqlServerIntegration"
+THESQLODATAMCP_TEST_SQLSERVER_CONNECTION_STRING="Server=sql1,1433;Database=master;User Id=test;Password=test;Encrypt=False;TrustServerCertificate=True" \
+  dotnet test tests/TheSqlODataMcp.IntegrationTests/TheSqlODataMcp.IntegrationTests.csproj --filter "Category=SqlServerIntegration"
 ```
 
-If Docker is unavailable locally, say so: the SQL Server jobs then run only in CI and a skipped local run is not evidence.
+The external-server fixture forces `master` and owns only `TheSqlODataMcp_TestCatalog`. Until QA8-01 is fixed,
+the two real-SQL test classes must run serialized (or with per-class databases); a parallel run races on that fixed
+database. If neither `sql1` nor Docker is available, report the SQL gate as skipped: a skipped local run is not
+evidence.
 
-**Required CI** (`.github/workflows/ci.yml`, workflow `CI`): jobs `validate` and `sqlserver-integration`, green on
-the delivery PR head and on `main` after merge.
+**Verification and QA cadence** (owner decision D-02, 2026-11-30). Local gates are the oracle for Milestone 2:
+GitHub Actions is not used and must not be claimed as evidence. Run one adversarial QA round every four development
+steps; commit locally between checkpoints, then push the range branch and open a PR at each QA. The owner merges
+between checkpoints. Required CI from the shared core block is replaced by this decision for this project's M2.
 
 **Product boundaries — never break:**
 - Read-only: no write path, no raw SQL or SQL fragments from callers, exactly one parameterized `SELECT` per operation.
