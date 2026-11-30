@@ -14,7 +14,7 @@ Current state only; history is in [changelog.md](changelog.md).
 | Owner decision needed | None — SQL-00 defaults approved 2026-11-30; the ADR is recorded in S0 |
 | Authorized work | S0–S4 (through Checkpoint C) after the QA0 PR merge; S5–S8 only after the Q1 merge |
 | `main` on GitHub | `d51c117` — QA0 local gates verified |
-| Open PRs | QA0 report (docs-only) |
+| Open PRs | [#5](https://github.com/tonyexpo/thesqlodatamcp/pull/5) — QA0 report (docs-only) |
 
 ## Gates (last verified)
 
