@@ -30,7 +30,8 @@
   identifiers, controlled total count and portable `dateTrunc`; ADO.NET executor with read-only queries, cancellation,
   concurrency permits, row/byte budgets and the compact envelope. Local gates: 426 non-SQL, 3 fixture-static, 6/6 real
   SQL on `sql1`. Q2 (2026-12-02) returned FAIL: default ordering on grouped/distinct queries, `dateTrunc` on
-  `time`, and eight typing/limit defects; all fixed in `c9261c0` (final gate 433 non-SQL).
+  `time`, and eight typing/limit defects; fixed in `c9261c0`. Q2b found a remaining DISTINCT/order failure and an
+  unresumable oversized-row page; both fixed in `352f0e5`. Q2c PASS_WITH_MINORS (433 non-SQL, 3 fixture-static, 6/6 real SQL).
 - S0–S4 (2026-12-02): SQL-00 support-matrix ADR 0017; mandatory `IncludedSchemas`/`ExcludedObjects` applied in SQL
   with cross-boundary foreign-key warnings; deterministic `CatalogWarning`s and named diagnostics for skipped
   graph/memory-optimized/external/ledger metadata; the administrator `publicGuide` through overlay, merged catalog,

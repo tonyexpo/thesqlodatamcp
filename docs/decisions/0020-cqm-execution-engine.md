@@ -1,6 +1,6 @@
 # ADR 0020 — CQM normalization, planning, compilation, and execution
 
-- **Status:** Proposed (pending Q2)
+- **Status:** Accepted (2026-12-02, after Q2/Q2b/Q2c)
 - **Date:** 2026-12-02
 
 ## Context
@@ -60,4 +60,4 @@ one query = one `SELECT`; every literal is a parameter and every identifier is r
 
 Local: warning-free build; 433 non-SQL tests; 3 fixture-static; 6 real SQL integration tests on SQL Server 2025
 (`sql1`), including entity, analytical, joined, truncated-byte, page, cancelled and source-down cases; formatter
-and Markdown links pass. Independent Q2 review is required before this ADR moves to Accepted.
+and Markdown links pass. Q2 and the focused Q2b/Q2c rounds accepted this ADR on 2026-12-02; no P0/P1 remained.

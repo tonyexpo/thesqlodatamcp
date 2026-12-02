@@ -87,10 +87,9 @@ submit a CQM document over the network.
 ## Join shape
 
 A v1 join carries **at most one** of `on` and `relationship`. If `on` is present it wins; if `relationship` is present
-it names a catalog relationship; if both are absent the resolver must later use the one unambiguous discovered or
-configured relationship for the pair. Both present is rejected by the schema and by direct construction. The resolver
-itself, including ambiguity errors, is a later Milestone 2 slice; structural acceptance of the automatic shape does not
-mean the join is executable yet.
+it names a catalog relationship; if both are absent `CqmBinder` uses the one unambiguous discovered or configured
+relationship for the pair, and reports `cqm.relationshipAmbiguous` with the candidates otherwise. Both present is
+rejected by the schema and by direct construction. Automatic joins are executable through the compiled engine.
 
 ## Temporal literals
 
@@ -116,5 +115,6 @@ ADR 0016's bounded structural slice. The [delivery plan](./backlog.md) now track
 release; binding, typing, normalization, join planning, compilation and execution are implemented library APIs.
 
 The previous QA (historical, in Git) found TS2-01/TS2-02; both are fixed and regression-tested.
-Structural success is still not catalog/type/operational validation: disconnected joins and expensive scans must be
-rejected by later resolver/type/limit stages; `page` only bounds returned pagination, not source work.
+Structural success is not by itself catalog/type/operational validation: `CqmBinder`, `CqmTypeChecker`, `CqmQueryPlanner`
+and the compiler reject disconnected or incompatible shapes, while timeouts and database-side budgets remain the
+administrator's responsibility; `page` only bounds returned pagination, not source work.
