@@ -8,6 +8,7 @@
     "name": { "type": "string" },
     "title": { "type": "string" },
     "description": { "type": "string" },
+    "publicGuide": { "type": "string", "maxLength": 2000000 },
     "entities": {
       "type": "array",
       "items": { "$ref": "#/$defs/entity" }

@@ -440,7 +440,8 @@ public static class SemanticOverlayImporter
             dto.Title,
             dto.Description,
             warnings,
-            markdown);
+            markdown,
+            dto.PublicGuide);
     }
 
     private static SemanticOverlayEntity BuildEntity(SemanticOverlayEntityDto entityDto)

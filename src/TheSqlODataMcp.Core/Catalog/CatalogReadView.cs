@@ -44,13 +44,17 @@ public sealed class CatalogReadView
             title: null,
             description: null,
             warnings: [],
-            markdown: null);
+            markdown: null,
+            publicGuide: catalog.PublicGuide);
 
         searchIndex = new CatalogSearchIndex(Catalog);
     }
 
     /// <summary>The filtered catalog. It contains only exposed entities and relationships between them.</summary>
     public MergedCatalog Catalog { get; }
+
+    /// <summary>The administrator-authored public guide; hidden-object names in it are the administrator's responsibility.</summary>
+    public string? PublicGuide => Catalog.PublicGuide;
 
     /// <summary>Finds an exposed entity by physical identity, or null when it is hidden or absent.</summary>
     public MergedEntity? FindEntity(PhysicalObjectIdentity identity)

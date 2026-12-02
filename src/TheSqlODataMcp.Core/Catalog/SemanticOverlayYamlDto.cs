@@ -20,6 +20,8 @@ internal sealed class SemanticOverlayDocumentDto
 
     public string? Description { get; set; }
 
+    public string? PublicGuide { get; set; }
+
     public List<SemanticOverlayEntityDto>? Entities { get; set; }
 
     public List<SemanticOverlayWarningDto>? Warnings { get; set; }
