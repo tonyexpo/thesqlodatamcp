@@ -32,6 +32,7 @@ supersedes the old one and a new row here. The product baseline remains [the han
 | [ADR 0014](decisions/0014-catalog-activation-and-bootstrap-modes.md) | 2026-09-06 | Atomic catalog activation, last-valid rollback, and bootstrap modes | Accepted |
 | [ADR 0015](decisions/0015-catalog-deserialization-and-search-index.md) | 2026-09-06 | Catalog JSON→domain deserialization and in-memory search index | Accepted |
 | [ADR 0016](decisions/0016-cqm-v1-contract.md) | 2026-10-28 | CQM v1 contract and strict structural validation | Accepted (bounded structural slice, 2026-11-04) |
+| [ADR 0017](decisions/0017-v1-support-matrix.md) | 2026-12-02 | v1 support matrix (SQL Server versions, artifacts, clients, exposure, public guide) | Accepted |
 
 ## Pending owner decisions
 
