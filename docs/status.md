@@ -9,8 +9,8 @@ Current state only; history is in [changelog.md](changelog.md).
 | --- | --- |
 | Milestone | 2 — CQM and SQL Server query engine |
 | Last implemented work | S0–S4: SQL-01a/01b, SQL-01d, SQL-02a–02d on `dev/m2-01-04`; Q1 fixes applied |
-| Pending QA | Q1b verification of the Q1 fixes (Q1 PASS_WITH_MINORS on `c8ca871`) |
-| Next steps | Q1, then S5–S8 (SQL-03…06) after PR-A is merged |
+| Pending QA | None — Q1 PASS_WITH_MINORS on `c8ca871`, Q1b PASS_WITH_MINORS on `9e92ca8` |
+| Next steps | Open PR-A, then S5–S8 (SQL-03…06) after the owner merges |
 | Owner decision needed | None — SQL-00 defaults recorded in ADR 0017 |
 | Authorized work | S0–S4 implemented; S5–S8 only after the PR-A merge |
 | `main` on GitHub | `4338e97` — QA0 merge |
@@ -21,7 +21,7 @@ Current state only; history is in [changelog.md](changelog.md).
 | Gate | Result | SHA |
 | --- | --- | --- |
 | Build | warning-free, 0 errors (local, candidate) | `dev/m2-01-04` |
-| Non-SQL tests | 411 pass (Core 262, Persistence 37, SqlServer 106, Integration 5, Protocol 1) | candidate |
+| Non-SQL tests | 412 pass (Core 262, Persistence 37, SqlServer 107, Integration 5, Protocol 1) | candidate |
 | Formatter, Markdown links | pass | candidate |
 | Fixture-static | 3 pass | candidate |
 | Real SQL Server (`sql1`, SQL Server 2025) | 4 pass, serialized collection | candidate |
@@ -45,16 +45,14 @@ Current state only; history is in [changelog.md](changelog.md).
 
 | ID | Severity | Target | Summary |
 | --- | --- | --- | --- |
-| TS-02 | P1 | SQL-01a | Closed by the SQL-side exposure filters and startup validation (S1). |
 | TS-06 | P1 | SQL-07 | Proxy trust list, empty admin token denial, MCP Origin policy. |
 | TS-01 wiring | P1 | SQL-08/12/13 | Wire `CatalogReadView` into every public surface. |
-| TS-05 | P2 | SQL-01b | Closed by named warnings/errors and skipped unknown metadata (S1). |
 | REL-NAME, ADR-0014-LIM, DCR | P2 | SQL-04, SQL-07, SQL-10 | Design risks recorded in ADRs 0011, 0014, 0003. |
 | TS-08/09/10 | P3 | SQL-15 | Triaged design/automation debt. |
 | QA8-03 | P2 | SQL-07 | A host-configured `MaxJsonDepth` above the default exposes quadratic path strings; bound it at the host boundary. |
 | QA8-04 | P3 | SQL-15 | ADR 0016's lock wording is stale; correct it during hardening. |
 
-The TS-* rows are planned gates for future steps, not regressions. QA8-01/02/05 are closed; details in
+The remaining TS-* rows are planned gates for future steps. QA8-01/02/05 and Q1-01…06 are closed; details in
 [qa-status.md](qa-status.md).
 
 ## Pending UAT (owner)

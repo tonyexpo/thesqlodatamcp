@@ -47,4 +47,4 @@ deliberately left catalog resolution and limits out of the structural validator.
 Local: warning-free build; binder tests cover bind/select/default projection, hidden vs unknown, case-different
 entity/field names, exact field paths, automatic/named/explicit joins, ambiguity and missing relationships, page and
 row budgets, expression depth, and snapshot isolation; the full non-SQL suite and the four real SQL integration
-tests pass on `sql1`. Independent Q1 review is required before this ADR moves to Accepted.
+tests pass on `sql1`. Q1 and the focused Q1b fix-verification round independently accepted this ADR on 2026-12-02.

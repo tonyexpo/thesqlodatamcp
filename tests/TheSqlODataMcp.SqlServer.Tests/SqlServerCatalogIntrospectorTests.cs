@@ -205,6 +205,25 @@ public sealed class SqlServerCatalogIntrospectorTests
     }
 
     [Fact]
+    public void NamesTheEntityWhenDefensiveKeyMetadataIsInvalid()
+    {
+        SqlServerCatalogColumnMetadata[] rows =
+        [
+            Row(10, "sales", "Invoices", "U", 0, "InvoiceId", 1, "int", 4, 10, 0),
+            Row(10, "sales", "Invoices", "U", 0, "InvoiceNumber", 2, "varchar", 24, 0, 0),
+        ];
+        SqlServerCatalogKeyOrIndexMetadata[] keyAndIndexRows =
+        [
+            Key(10, "K", "PK_Invoices", true, true, false, 1, "InvoiceId"),
+            Key(10, "K", "PK_Invoices", false, true, false, 2, "InvoiceNumber"),
+        ];
+
+        var ex = Assert.Throws<InvalidOperationException>(() => SqlServerCatalogProjection.CreateCatalog(rows, keyAndIndexRows));
+
+        Assert.Contains("sales.Invoices", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void NamesTheColumnWhenTypeMetadataIsInvalid()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => SqlServerCatalogProjection.CreateCatalog(
