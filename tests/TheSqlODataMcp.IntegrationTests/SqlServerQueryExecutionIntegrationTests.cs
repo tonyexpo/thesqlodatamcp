@@ -79,6 +79,16 @@ public sealed class SqlServerQueryExecutionIntegrationTests
             Assert.True(join.Succeeded, Describe(join));
             Assert.Equal(2, join.Result!.Rows.Count);
 
+            var distinct = await executor.ExecuteAsync(
+                new CqmQuery(
+                    new CqmEntitySource("crm.Customers", "c"),
+                    new CqmPage(10, 0),
+                    select: [Item("country", "c.CountryCode")],
+                    distinct: true),
+                snapshot,
+                cancellationToken: timeout.Token);
+            Assert.True(distinct.Succeeded, Describe(distinct));
+
             var unOrderedAnalytical = await executor.ExecuteAsync(
                 new CqmQuery(
                     new CqmEntitySource("crm.Customers", "c"),
@@ -136,9 +146,8 @@ public sealed class SqlServerQueryExecutionIntegrationTests
                 snapshot,
                 cancellationToken: timeout.Token);
 
-            Assert.True(truncated.Succeeded, Describe(truncated));
-            Assert.True(truncated.Result!.Page.Truncated);
-            Assert.Empty(truncated.Result.Rows);
+            Assert.False(truncated.Succeeded);
+            Assert.Equal("execution.resultTooLarge", Assert.Single(truncated.Errors).Code);
 
             await using var maxRows = new SqlServerQueryExecutor(
                 fixture.CatalogConnectionString,

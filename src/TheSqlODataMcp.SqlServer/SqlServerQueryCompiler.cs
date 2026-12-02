@@ -316,7 +316,9 @@ public sealed class SqlServerQueryCompiler
                         "A nonzero offset requires an explicit ordering for analytical or distinct queries.");
                 }
 
-                return " ORDER BY (SELECT NULL)";
+                // SQL Server 145: a DISTINCT query may only order by items in its select list, and
+                // ORDER BY (SELECT NULL) is not one of them. Ordinal 1 is always in the select list.
+                return query.Distinct ? " ORDER BY 1 ASC" : " ORDER BY (SELECT NULL)";
             }
 
             var root = Plan.Bound.FindEntity(query.From.Alias);

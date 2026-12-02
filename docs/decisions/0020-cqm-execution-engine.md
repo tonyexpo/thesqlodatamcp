@@ -38,10 +38,12 @@ one query = one `SELECT`; every literal is a parameter and every identifier is r
   connection strings, literal values, or source data. A hidden or unknown entity remains indistinguishable, and
   the source identity is expected to be read-only.
 - **Paging/order and division.** When `orderBy` is omitted, a keyless or analytical/distinct query uses a stable
-  `ORDER BY (SELECT NULL)` for offset zero; a nonzero offset on a keyless/analytical/distinct query is rejected
-  with `cqm.orderRequired`. `nextOffset` advances by the returned row count whenever the page is full or
-  truncated by a budget, so a byte/row-truncated page remains resumable. Division by zero is not hidden with
-  `NULLIF`; the provider error is mapped to `execution.failed`.
+  `ORDER BY (SELECT NULL)` for offset zero (or `ORDER BY 1` for a DISTINCT query, because SQL Server 145 requires
+  order items in the select list); a nonzero offset on a keyless/analytical/distinct query is rejected with
+  `cqm.orderRequired`. `nextOffset` advances by the returned row count whenever the page is full or
+  truncated by a budget, so a byte/row-truncated page remains resumable; a single value larger than the whole
+  budget fails explicitly with `execution.resultTooLarge` instead of returning an empty, unresumable page.
+  Division by zero is not hidden with `NULLIF`; the provider error is mapped to `execution.failed`.
 
 ## Consequences
 

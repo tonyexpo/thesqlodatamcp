@@ -245,6 +245,13 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
         }
 
         stopwatch.Stop();
+        if (truncated && rows.Count == 0)
+        {
+            return QueryExecutionResult.Failure(
+                "execution.resultTooLarge",
+                "A single result row exceeds the configured MaxResultBytes budget.");
+        }
+
         var nextOffset = truncated || rows.Count == query.Page.Limit ? query.Page.Offset + rows.Count : (int?)null;
         var envelope = new QueryResultEnvelope(
             plan.Columns.Select(column => new QueryResultColumn(column.Alias, column.Type.Scalar)).ToArray(),

@@ -83,7 +83,7 @@ public sealed class SqlServerQueryCompilerTests
 
         Assert.Contains("ORDER BY (SELECT NULL)", analytical.Sql, StringComparison.Ordinal);
         Assert.DoesNotContain("[i].[InvoiceId] ASC", analytical.Sql, StringComparison.Ordinal);
-        Assert.Contains("ORDER BY (SELECT NULL)", distinct.Sql, StringComparison.Ordinal);
+        Assert.Contains("ORDER BY 1 ASC", distinct.Sql, StringComparison.Ordinal);
     }
 
     [Fact]

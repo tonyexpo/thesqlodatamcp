@@ -46,7 +46,7 @@ Protocol syntax never reaches the provider directly. Every request becomes a ver
 - The public model cannot represent writes or SQL fragments.
 - CQM v1 is implemented in `TheSqlODataMcp.Core.Cqm` as immutable query/expression types with a published strict JSON Schema, a strict deserializer/serializer, and catalog-independent structural validation (ADR 0016).
 - `CqmBinder` resolves the root/join sources, field references, select aliases, join relationships, and page/width budgets against one immutable `CatalogSnapshot` (ADR 0019). `CqmNormalizer`/`CqmTypeChecker`/`CqmQueryPlanner` add normalization, typing, analytical shape, and join connectivity (ADR 0020). `SqlServerQueryCompiler` emits one parameterized `SELECT` and `SqlServerQueryExecutor` executes it with read-only ADO.NET, cancellation, concurrency and row/byte budgets (ADR 0020).
-- Expressions, joins, aggregates, grouping, ordering, and paging are structural; type inference is SQL-03.
+- Expressions, joins, aggregates, grouping, ordering, and paging are structural, typed and planned before compilation.
 - Unsupported behavior is rejected with stable codes and JSON paths; it is never approximated silently.
 - MCP and JSON return compact tabular envelopes with columns once and rows as arrays.
 
