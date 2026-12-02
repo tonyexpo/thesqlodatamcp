@@ -56,6 +56,19 @@ public sealed class CqmBinderTests
         Assert.Equal("$.select[0].expression.field", Assert.Single(field.Errors).Path);
     }
 
+    [Theory]
+    [InlineData("sales.Secrets")]   // hidden
+    [InlineData("sales.Missing")]   // absent
+    [InlineData("sales.invoices")]  // case-different
+    public void NonExactEntityReferencesFailWithTheSameStablePath(string entity)
+    {
+        var result = CqmBinder.Bind(Query(from: entity), Snapshot());
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(CqmValidationErrorCodes.EntityNotFound, error.Code);
+        Assert.Equal("$.from.entity", error.Path);
+    }
+
     [Fact]
     public void UnknownFieldNamesTheExactPath()
     {

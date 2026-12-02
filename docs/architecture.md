@@ -28,7 +28,7 @@ flowchart LR
     Catalog --> Validation
 ```
 
-Protocol syntax never reaches the provider directly. Every request becomes a versioned CQM document, is resolved against the active catalog, type-checked, limited, and then compiled into exactly one parameterized `SELECT`.
+Protocol syntax never reaches the provider directly. Every request becomes a versioned CQM document, is resolved against the active catalog, structurally validated and bound, limited, and then compiled into exactly one parameterized `SELECT`.
 
 ## Architectural boundaries
 
@@ -46,7 +46,7 @@ Protocol syntax never reaches the provider directly. Every request becomes a ver
 - The public model cannot represent writes or SQL fragments.
 - CQM v1 is implemented in `TheSqlODataMcp.Core.Cqm` as immutable query/expression types with a published strict JSON Schema, a strict deserializer/serializer, and catalog-independent structural validation (ADR 0016).
 - `CqmBinder` resolves the root/join sources, field references, select aliases, join relationships, and page/width budgets against one immutable `CatalogSnapshot` (ADR 0019). Type inference, normalization, SQL compilation, and execution remain later Milestone 2 work.
-- Expressions, joins, aggregates, grouping, ordering, and paging are structural and type-checked.
+- Expressions, joins, aggregates, grouping, ordering, and paging are structural; type inference is SQL-03.
 - Unsupported behavior is rejected with stable codes and JSON paths; it is never approximated silently.
 - MCP and JSON return compact tabular envelopes with columns once and rows as arrays.
 

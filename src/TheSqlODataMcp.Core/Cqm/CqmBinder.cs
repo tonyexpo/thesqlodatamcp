@@ -17,7 +17,7 @@ public static class CqmBinder
         ArgumentNullException.ThrowIfNull(snapshot);
         limits ??= CqmQueryLimits.Default;
 
-        if (limits.MaxRows <= 0 || limits.DefaultPageSize <= 0)
+        if (limits.MaxRows <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(limits), "Query limits must be positive.");
         }

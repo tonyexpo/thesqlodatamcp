@@ -11,7 +11,5 @@ public sealed record CqmQueryLimits
 
     public CqmLimits Structural { get; init; } = CqmLimits.Default;
 
-    public int DefaultPageSize { get; init; } = 100;
-
     public int MaxRows { get; init; } = 10_000;
 }

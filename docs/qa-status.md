@@ -18,10 +18,10 @@ earlier dated reports are in Git history.
 
 | ID | Severity | Origin / SHA | Description | Target step | State |
 | --- | --- | --- | --- | --- | --- |
-| TS-02 | P1 | QA 2026-11-02 / `dbe98fb` | `IncludedSchemas`/`ExcludedObjects` must be SQL-side introspector options with cross-boundary FK behaviour and startup validation. | SQL-01a | OPEN (planned gate) |
+| TS-02 | P1 | QA 2026-11-02 / `dbe98fb` | `IncludedSchemas`/`ExcludedObjects` SQL-side options, cross-boundary FK behaviour and startup validation. | — | FIXED in S1 |
 | TS-06 | P1 | QA 2026-11-02 / `dbe98fb` | Proxy trust list, empty-admin-token denial, MCP Origin policy, startup validation. | SQL-07 | OPEN (planned gate) |
 | TS-01 wiring | P1 | QA 2026-11-02 / `dbe98fb` | `CatalogReadView` must back every public catalog/query surface. | SQL-08/12/13 | OPEN (boundary enforced by SQL-01c) |
-| TS-05 | P2 | QA 2026-11-02 / `dbe98fb` | Unusual metadata diagnostics and named warnings. | SQL-01b | DEFERRED |
+| TS-05 | P2 | QA 2026-11-02 / `dbe98fb` | Unusual metadata diagnostics and named warnings. | — | FIXED in S1 |
 | REL-NAME | P2 | ADR 0011 audit 2026-08-22 | Overlay vs FK relationship name collision needs a rule. | SQL-04 | DEFERRED |
 | ADR-0014-LIM | P2 | ADR 0014 | Unbounded active-revision materialization; single-caller bootstrap. | SQL-07 | DEFERRED |
 | DCR | P2 | ADR 0003 spike | No RFC 7591 registration in OpenIddict; needs a bounded, tested endpoint. | SQL-10 | DEFERRED |

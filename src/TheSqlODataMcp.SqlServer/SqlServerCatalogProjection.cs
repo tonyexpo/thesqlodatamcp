@@ -137,17 +137,38 @@ internal static class SqlServerCatalogProjection
             .ToDictionary(static group => group.Key, static group => (IEnumerable<SqlServerCatalogForeignKeyMetadata>)group);
 
         var entities = objectRows
-            .Select(pair => CreateEntity(
-                pair.Value,
-                keyAndIndexByObjectId.GetValueOrDefault(pair.Key, Array.Empty<SqlServerCatalogKeyOrIndexMetadata>()),
-                foreignKeysBySourceObjectId.GetValueOrDefault(pair.Key, Array.Empty<SqlServerCatalogForeignKeyMetadata>()),
-                objectRows,
-                warnings))
+            .Select(pair => CreateNamedEntity(pair, keyAndIndexByObjectId, foreignKeysBySourceObjectId, objectRows, warnings))
             .OrderBy(static entity => entity.Identity.Schema, StringComparer.Ordinal)
             .ThenBy(static entity => entity.Identity.ObjectName, StringComparer.Ordinal)
             .ToArray();
 
-        return new TechnicalCatalog("1.0", "sqlserver", entities, warnings);
+        var distinctWarnings = warnings
+            .GroupBy(static warning => (warning.Code, warning.Subject, warning.Message))
+            .Select(static group => group.First());
+        return new TechnicalCatalog("1.0", "sqlserver", entities, distinctWarnings);
+    }
+
+    private static TechnicalEntity CreateNamedEntity(
+        KeyValuePair<int, IReadOnlyList<SqlServerCatalogColumnMetadata>> pair,
+        Dictionary<int, IEnumerable<SqlServerCatalogKeyOrIndexMetadata>> keyAndIndexByObjectId,
+        Dictionary<int, IEnumerable<SqlServerCatalogForeignKeyMetadata>> foreignKeysBySourceObjectId,
+        Dictionary<int, IReadOnlyList<SqlServerCatalogColumnMetadata>> objectRows,
+        List<CatalogWarning> warnings)
+    {
+        var identity = ObjectIdentity(pair.Value[0]);
+        try
+        {
+            return CreateEntity(
+                pair.Value,
+                keyAndIndexByObjectId.GetValueOrDefault(pair.Key, Array.Empty<SqlServerCatalogKeyOrIndexMetadata>()),
+                foreignKeysBySourceObjectId.GetValueOrDefault(pair.Key, Array.Empty<SqlServerCatalogForeignKeyMetadata>()),
+                objectRows,
+                warnings);
+        }
+        catch (InvalidOperationException ex) when (!ex.Message.Contains(identity, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"SQL Server metadata for '{identity}' is invalid: {ex.Message}", ex);
+        }
     }
 
     private static void EnsureConsistentObjectMetadata(SqlServerCatalogColumnMetadata[] rows)
@@ -328,10 +349,12 @@ internal static class SqlServerCatalogProjection
 
                 if (!allObjectRows.TryGetValue(firstRow.TargetObjectId, out var targetRows))
                 {
+                    // Do not repeat the hidden target (or a foreign-key name that may encode it): this warning
+                    // is persisted in the technical-catalog JSON and must not leak an excluded object name.
                     warnings.Add(Warning(
                         "catalog.foreignKeyTargetExcluded",
                         ObjectIdentity(first),
-                        $"Foreign key '{firstRow.ForeignKeyName}' targets '{firstRow.TargetSchemaName}.{firstRow.TargetObjectName}', which is outside the exposed catalog; the relationship is omitted."));
+                        "A foreign key on this object targets an object outside the exposed catalog; the relationship is omitted."));
                     return null;
                 }
 

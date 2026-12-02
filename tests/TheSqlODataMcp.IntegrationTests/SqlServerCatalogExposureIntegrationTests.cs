@@ -31,13 +31,19 @@ public sealed class SqlServerCatalogExposureIntegrationTests
             Assert.Contains(
                 catalog.Warnings,
                 warning => warning.Code == "catalog.foreignKeyTargetExcluded"
-                    && warning.Subject == "sales.Invoices"
-                    && warning.Message.Contains("crm.Customers", StringComparison.Ordinal));
+                    && warning.Subject == "sales.Invoices");
             Assert.Contains(
                 catalog.Warnings,
                 warning => warning.Code == "catalog.foreignKeyTargetExcluded"
-                    && warning.Subject == "sales.InvoiceLines"
-                    && warning.Message.Contains("inventory.Products", StringComparison.Ordinal));
+                    && warning.Subject == "sales.InvoiceLines");
+
+            // Checkpoint B: no hidden object name may reach any serializer. Warnings are persisted with the
+            // technical catalog, so their text must not repeat the excluded target.
+            var json = TechnicalCatalogCanonicalJson.Serialize(catalog);
+            Assert.DoesNotContain("crm.", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("inventory.", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("CustomerAddresses", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("Products", json, StringComparison.Ordinal);
         }
         finally
         {
@@ -63,6 +69,7 @@ public sealed class SqlServerCatalogExposureIntegrationTests
 
             Assert.DoesNotContain(catalog.Entities, entity => entity.Identity.ToString() == "sales.Payments");
             Assert.Equal(3, catalog.Entities.Count);
+            Assert.DoesNotContain("sales.Payments", TechnicalCatalogCanonicalJson.Serialize(catalog), StringComparison.Ordinal);
         }
         finally
         {

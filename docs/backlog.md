@@ -24,7 +24,7 @@ TS-09 (dotted schema names) stay triaged debt unless a real database needs them.
 
 Milestones 0 (rebaseline) and 1 (catalog foundation) are done; see *Done* below.
 
-### SQL-00 — v1 support matrix · `PLANNED` (decisions approved)
+### SQL-00 — v1 support matrix · `DONE` (ADR 0017)
 Approved by the owner on 2026-11-30 with the recommended defaults; record them as one ADR ("v1 support matrix")
 in M2 preparation (S0).
 1. Supported SQL Server versions for the source: *2019, 2022, 2025; the local `sql1` instance is the test target, its version is recorded in S0.*
@@ -144,9 +144,6 @@ None pending (Milestone 2 has no owner-only checks).
 
 Open deferred findings only, under the step that must handle them first: ID · severity · origin · SHA · description.
 
-- **SQL-01a:** TS-02 · P1 · QA 2026-11-02 · `dbe98fb` · `IncludedSchemas`/`ExcludedObjects` must be SQL-side introspector
-  options with defined cross-boundary FK behaviour, validated at startup, before any public catalog/query hosting.
-- **SQL-01b:** TS-05 · P2 · QA 2026-11-02 · `dbe98fb` · unusual metadata diagnostics (see SQL-01b).
 - **SQL-07:** TS-06 · P1 · QA 2026-11-02 · `dbe98fb` · proxy trust list, empty admin token denial, MCP Origin policy and
   startup validation before host/OAuth/admin acceptance.
 - **SQL-08/12/13:** TS-01 wiring · P1 · QA 2026-11-02 · `dbe98fb` · wire `CatalogReadView` into every public catalog and

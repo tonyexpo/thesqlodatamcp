@@ -26,8 +26,8 @@ deliberately left catalog resolution and limits out of the structural validator.
   named relationship must resolve to exactly one candidate from an earlier source; no name means the one
   unambiguous relationship, otherwise `cqm.relationshipNotFound`/`cqm.relationshipAmbiguous` lists candidates.
   Full equality/composite join validation remains SQL-04.
-- `CqmQueryLimits` reuses `CqmLimits` for widths, depth, joins, group-by, ordering, and page size, and adds
-  `DefaultPageSize`/`MaxRows`. The binder enforces joins/select/groupBy/orderBy counts, expression depth, page limit,
+- `CqmQueryLimits` reuses `CqmLimits` for widths, depth, joins, group-by, ordering, and page size, and adds a
+  `MaxRows` row budget. The binder enforces joins/select/groupBy/orderBy counts, expression depth, page limit,
   and offset+limit against the row budget with `cqm.limitExceeded` and the precise JSON path.
 - Output columns are the select aliases in order; an empty `select` projects every root field in ordinal order.
 

@@ -158,7 +158,7 @@ public sealed class CqmValidatorTests
             """);
 
         Assert.False(result.Succeeded);
-        Assert.Contains(result.Errors, error => error.Code == CqmValidationErrorCodes.UnknownAlias && error.Path == "$.select[0].expression");
+        Assert.Contains(result.Errors, error => error.Code == CqmValidationErrorCodes.UnknownAlias && error.Path == "$.select[0].expression.field");
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class CqmValidatorTests
             """);
 
         Assert.False(result.Succeeded);
-        Assert.Contains(result.Errors, error => error.Code == CqmValidationErrorCodes.AliasReferenceNotAllowed && error.Path == "$.where");
+        Assert.Contains(result.Errors, error => error.Code == CqmValidationErrorCodes.AliasReferenceNotAllowed && error.Path == "$.where.alias");
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public sealed class CqmValidatorTests
             """);
 
         Assert.False(result.Succeeded);
-        Assert.Contains(result.Errors, error => error.Code == CqmValidationErrorCodes.AliasReferenceNotFound && error.Path == "$.orderBy[0].expression");
+        Assert.Contains(result.Errors, error => error.Code == CqmValidationErrorCodes.AliasReferenceNotFound && error.Path == "$.orderBy[0].expression.alias");
     }
 
     [Fact]
@@ -361,7 +361,7 @@ public sealed class CqmValidatorTests
 
         var errors = CqmValidator.Validate(query);
 
-        Assert.Contains(errors, error => error.Code == CqmValidationErrorCodes.FieldReferenceInvalid && error.Path == "$.select[0].expression");
+        Assert.Contains(errors, error => error.Code == CqmValidationErrorCodes.FieldReferenceInvalid && error.Path == "$.select[0].expression.field");
     }
 
     [Fact]
