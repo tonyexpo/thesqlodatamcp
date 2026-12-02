@@ -31,7 +31,8 @@
   canonical JSON/hash and `CatalogReadView`; `CatalogSnapshot`/`CqmBinder` binding from/join sources, fields, aliases
   and relationships; `CqmQueryLimits` for page/row/width/depth budgets. QA8-01 (serialized real-SQL tests), QA8-02
   (`Serialize(query, limits)`) and QA8-05 (boundary test now inspects internal members) are closed. Local gates:
-  408 non-SQL, 3 fixture-static, 4/4 real SQL on `sql1`.
+  408 non-SQL, 3 fixture-static, 4/4 real SQL on `sql1`. Q1 (2026-12-02) returned PASS_WITH_MINORS; Q1-01
+  (hidden names in persisted warnings) and Q1-02…06 were fixed in `a52b932`; the final local gate is 411 non-SQL.
 - SQL-01c catalog boundary test: public `Protocols`/`Web` surfaces may not expose `MergedCatalog` or
   `TechnicalCatalog`, so future adapters must resolve metadata through `CatalogReadView`.
 - Owner-requested 2026-11-04 QA/architecture checkpoint (historical, in Git) of `2f63e58`: TS3 reproductions closed, 359 full local tests + 3 fixture-static pass, exact-source CI observed; ADR 0016's structural slice independently accepted. Added [SQL-00–17 delivery plan](./backlog.md), dependencies, per-step test gates and full handoff-v1 acceptance crosswalk; no application implementation or scope expansion. The QA report, plan and tracking were then fast-forwarded from `main-qa` to `main`; that documentation checkpoint is local until pushed.

@@ -8,8 +8,8 @@ Current state only; history is in [changelog.md](changelog.md).
 | Item | Value |
 | --- | --- |
 | Milestone | 2 — CQM and SQL Server query engine |
-| Last implemented work | S0–S4: SQL-01a/01b, SQL-01d, SQL-02a–02d on `dev/m2-01-04` |
-| Pending QA | Q1 adversarial review of S1–S4 |
+| Last implemented work | S0–S4: SQL-01a/01b, SQL-01d, SQL-02a–02d on `dev/m2-01-04`; Q1 fixes applied |
+| Pending QA | Q1b verification of the Q1 fixes (Q1 PASS_WITH_MINORS on `c8ca871`) |
 | Next steps | Q1, then S5–S8 (SQL-03…06) after PR-A is merged |
 | Owner decision needed | None — SQL-00 defaults recorded in ADR 0017 |
 | Authorized work | S0–S4 implemented; S5–S8 only after the PR-A merge |
@@ -21,7 +21,7 @@ Current state only; history is in [changelog.md](changelog.md).
 | Gate | Result | SHA |
 | --- | --- | --- |
 | Build | warning-free, 0 errors (local, candidate) | `dev/m2-01-04` |
-| Non-SQL tests | 408 pass (Core 259, Persistence 37, SqlServer 106, Integration 5, Protocol 1) | candidate |
+| Non-SQL tests | 411 pass (Core 262, Persistence 37, SqlServer 106, Integration 5, Protocol 1) | candidate |
 | Formatter, Markdown links | pass | candidate |
 | Fixture-static | 3 pass | candidate |
 | Real SQL Server (`sql1`, SQL Server 2025) | 4 pass, serialized collection | candidate |

@@ -1,6 +1,6 @@
 # ADR 0018 — Catalog exposure, diagnostics, and the public guide
 
-- **Status:** Proposed (pending Q1)
+- **Status:** Accepted (2026-12-02, after Q1 and the Q1-01 fix)
 - **Date:** 2026-12-02
 
 ## Context

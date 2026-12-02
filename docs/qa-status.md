@@ -12,7 +12,7 @@ earlier dated reports are in Git history.
 | CQM structural slice (ADR 0016) | `2f63e58` | PASS | 359 tests incl. 2 real SQL integration; exact-source CI. |
 | Phase A (SQL-A1…A4) | checkpoint A (`85d7eca` + docs) | PASS with findings | Returned SQL7-01 (medium) and SQL7-02/03/04 (low), all fixed in `89bbcef`. |
 | Phase A′ (SQL7-01…04, SQL-A5, SQL-A6a) and SQL-01c | `d51c117` | **PASS_WITH_MINORS** | QA0 2026-11-30: 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized; no P0/P1; QA8-01…05 deferred. |
-| S0–S4 (SQL-00, SQL-01a/01b/01d/02a–02d) | `dev/m2-01-04` | **PENDING Q1** | Candidate after the S4 checkpoint; ready for the first M2 adversarial round. |
+| S0–S4 (SQL-00, SQL-01a/01b/01d/02a–02d) | `c8ca871` | **PASS_WITH_MINORS** | Q1 2026-12-02: 408 non-SQL, 3 fixture-static, 4/4 real SQL; Q1-01…06 recorded; all fixed in `a52b932` and re-verified by Q1b. |
 
 ## Open and deferred findings
 
@@ -31,3 +31,9 @@ earlier dated reports are in Git history.
 | QA8-03 | P2 | QA0 2026-11-30 / `d51c117` | Raising `MaxJsonDepth` exposes quadratic path-string memory/time; a sub-1 MiB deep document can exhaust memory. The default depth is safe. | SQL-07 | DEFERRED — only a host-configured depth above the default triggers it |
 | QA8-04 | P3 | QA0 2026-11-30 / `d51c117` | ADR 0016 says CQM schema evaluation is serialized with a lock; the implementation uses a per-thread schema. Behaviour is safe; the wording is stale. | SQL-15 | DEFERRED — documentation hardening |
 | QA8-05 | P3 | QA0 2026-11-30 / `d51c117` | `CatalogBoundaryTests` inspected only exported/public members. | — | FIXED in S4 (internal members now inspected) |
+| Q1-01 | P2 | Q1 2026-12-02 / `c8ca871` | FK-exclusion warnings repeated hidden target names into the persisted technical-catalog JSON, contradicting ADR 0017 item 4. | — | FIXED in `a52b932` (masked message + serializer assertion) |
+| Q1-02 | P3 | Q1 2026-12-02 / `c8ca871` | Structural alias/field errors stopped at the expression path, not `.field`/`.alias`. | — | FIXED in `a52b932` (leaf-exact paths) |
+| Q1-03 | P3 | Q1 2026-12-02 / `c8ca871` | Some defensive projection failures did not name `schema.object`. | — | FIXED in `a52b932` (named wrapper) |
+| Q1-04 | P3 | Q1 2026-12-02 / `c8ca871` | TS-02/TS-05 docs, ADR 0009 supersession and SQL-00 state were inconsistent. | — | FIXED in `a52b932` (docs realigned) |
+| Q1-05 | P3 | Q1 2026-12-02 / `c8ca871` | `CqmQueryLimits.DefaultPageSize` was never used. | — | FIXED in `a52b932` (removed) |
+| Q1-06 | P3 | Q1 2026-12-02 / `c8ca871` | Checkpoint C table-driven name coverage was only separate facts. | — | FIXED in `a52b932` (Theory table added) |
