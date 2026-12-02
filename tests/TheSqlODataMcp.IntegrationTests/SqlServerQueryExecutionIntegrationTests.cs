@@ -78,6 +78,33 @@ public sealed class SqlServerQueryExecutionIntegrationTests
 
             Assert.True(join.Succeeded, Describe(join));
             Assert.Equal(2, join.Result!.Rows.Count);
+
+            var unOrderedAnalytical = await executor.ExecuteAsync(
+                new CqmQuery(
+                    new CqmEntitySource("crm.Customers", "c"),
+                    new CqmPage(10, 0),
+                    select: [Item("count", new CqmAggregateExpression(CqmAggregate.Count))]),
+                snapshot,
+                cancellationToken: timeout.Token);
+            Assert.True(unOrderedAnalytical.Succeeded, Describe(unOrderedAnalytical));
+
+            var typed = await executor.ExecuteAsync(
+                new CqmQuery(
+                    new CqmEntitySource("sales.Invoices", "i"),
+                    new CqmPage(10, 0),
+                    select:
+                    [
+                        Item("sum", new CqmAggregateExpression(CqmAggregate.Sum, new CqmFieldExpression("i.BillToCustomerId"))),
+                        Item("avg", new CqmAggregateExpression(CqmAggregate.Average, new CqmFieldExpression("i.BillToCustomerId"))),
+                    ]),
+                snapshot,
+                cancellationToken: timeout.Token);
+            Assert.True(typed.Succeeded, Describe(typed));
+            var typedRow = Assert.Single(typed.Result!.Rows);
+            Assert.Equal(CanonicalScalarType.Int64, typed.Result.Columns[0].Type);
+            Assert.IsType<long>(typedRow[0]);
+            Assert.Equal(CanonicalScalarType.Decimal, typed.Result.Columns[1].Type);
+            Assert.IsType<decimal>(typedRow[1]);
         }
         finally
         {
@@ -112,6 +139,22 @@ public sealed class SqlServerQueryExecutionIntegrationTests
             Assert.True(truncated.Succeeded, Describe(truncated));
             Assert.True(truncated.Result!.Page.Truncated);
             Assert.Empty(truncated.Result.Rows);
+
+            await using var maxRows = new SqlServerQueryExecutor(
+                fixture.CatalogConnectionString,
+                new SqlServerExecutionOptions { MaxRows = 1 });
+            var rowBudget = await maxRows.ExecuteAsync(
+                new CqmQuery(
+                    new CqmEntitySource("crm.Customers", "c"),
+                    new CqmPage(10, 0),
+                    select: [Item("id", "c.CustomerId")],
+                    orderBy: [new CqmOrderBy(new CqmFieldExpression("c.CustomerId"), CqmSortDirection.Asc)]),
+                snapshot,
+                cancellationToken: timeout.Token);
+            Assert.True(rowBudget.Succeeded, Describe(rowBudget));
+            Assert.Single(rowBudget.Result!.Rows);
+            Assert.True(rowBudget.Result.Page.Truncated);
+            Assert.Equal(1, rowBudget.Result.Page.NextOffset);
 
             await using var one = new SqlServerQueryExecutor(fixture.CatalogConnectionString, new SqlServerExecutionOptions());
             var page = await one.ExecuteAsync(

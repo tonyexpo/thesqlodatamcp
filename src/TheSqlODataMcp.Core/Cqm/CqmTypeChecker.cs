@@ -80,7 +80,23 @@ public static class CqmTypeChecker
 
         public Dictionary<string, CqmType> SelectTypes { get; } = new(StringComparer.Ordinal);
 
+        public HashSet<string> LeftJoinAliases { get; } = BuildLeftJoinAliases(bound);
+
         public MergedEntity? Find(string alias) => Bound.FindEntity(alias);
+
+        private static HashSet<string> BuildLeftJoinAliases(BoundCqmQuery bound)
+        {
+            var aliases = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < bound.Query.Joins.Count; index++)
+            {
+                if (bound.Query.Joins[index].Type == CqmJoinType.Left)
+                {
+                    aliases.Add(bound.Sources[index + 1].Alias);
+                }
+            }
+
+            return aliases;
+        }
     }
 
     private static CqmType? Infer(
@@ -131,10 +147,11 @@ public static class CqmTypeChecker
         }
 
         var name = field.Field[(separator + 1)..];
+        var alias = field.Field[..separator];
         var column = entity.Fields.FirstOrDefault(candidate => string.Equals(candidate.Physical.Name, name, StringComparison.Ordinal));
         return column is null
             ? Error(context, CqmValidationErrorCodes.FieldNotFound, $"{path}.field", $"The field '{name}' does not exist on '{entity.Physical.Identity}'.")
-            : new CqmType(column.Physical.CanonicalType, column.Physical.IsNullable);
+            : new CqmType(column.Physical.CanonicalType, column.Physical.IsNullable || context.LeftJoinAliases.Contains(alias));
     }
 
     private static CqmType InferLiteral(CqmLiteralExpression literal)
@@ -294,19 +311,16 @@ public static class CqmTypeChecker
             CqmFunction.Year or CqmFunction.Month or CqmFunction.Day =>
                 values.Length == 1 && IsTemporal(values[0]) ? new CqmType(CanonicalScalarType.Int32, nullable) : Mismatch(context, path, "year/month/day require a temporal argument."),
             CqmFunction.DateTrunc =>
-                values.Length == 2 && IsLiteralUnit(function.Arguments[0]) && IsTemporal(values[1])
+                values.Length == 2 && IsValidDateTruncUnit(function.Arguments[0]) && IsTemporal(values[1]) && values[1].Scalar != CanonicalScalarType.Time
                     ? new CqmType(values[1].Scalar, nullable)
-                    : Mismatch(context, path, "dateTrunc requires a literal unit and a temporal argument."),
+                    : Error(context, CqmValidationErrorCodes.CapabilityUnsupported, path, "dateTrunc requires a supported literal unit and a date/datetime/datetimeoffset argument."),
             CqmFunction.Round =>
                 (values.Length is 1 or 2) && values[0].IsNumeric && (values.Length == 1 || IsInteger(values[1]))
                     ? new CqmType(values[0].Scalar, nullable)
                     : Mismatch(context, path, "round requires a numeric value and an optional integer precision."),
             CqmFunction.Floor or CqmFunction.Ceiling or CqmFunction.Absolute =>
                 values.Length == 1 && values[0].IsNumeric ? new CqmType(values[0].Scalar, nullable) : Mismatch(context, path, "floor/ceiling/absolute require one numeric argument."),
-            CqmFunction.Coalesce =>
-                values.Length > 0 && values.Skip(1).All(type => Compatible(values[0], type))
-                    ? new CqmType(values[0].Scalar, values.All(type => type.IsNullable))
-                    : Mismatch(context, path, "coalesce requires compatible arguments."),
+            CqmFunction.Coalesce => Coalesce(values, context, path),
             _ => Error(context, CqmValidationErrorCodes.CapabilityUnsupported, path, $"The function '{function.Function}' is not supported."),
         };
     }
@@ -346,7 +360,9 @@ public static class CqmTypeChecker
 
         return aggregate.Aggregate switch
         {
-            CqmAggregate.Sum when argument.IsNumeric => new CqmType(argument.Scalar, argument.IsNullable),
+            CqmAggregate.Sum when argument.IsNumeric => new CqmType(
+                argument.IsInteger ? CanonicalScalarType.Int64 : argument.Scalar,
+                argument.IsNullable),
             CqmAggregate.Average when argument.IsNumeric => new CqmType(
                 argument.Scalar == CanonicalScalarType.Double ? CanonicalScalarType.Double : CanonicalScalarType.Decimal,
                 argument.IsNullable),
@@ -371,8 +387,30 @@ public static class CqmTypeChecker
     private static bool IsComparable(CqmType type) =>
         type.IsNumeric || type.IsTemporal || type.Scalar is CanonicalScalarType.String or CanonicalScalarType.Guid;
 
-    private static bool IsLiteralUnit(CqmExpression expression) =>
-        expression is CqmLiteralExpression { Value.ValueKind: JsonValueKind.String };
+    private static readonly HashSet<string> DateTruncUnits = new(StringComparer.Ordinal)
+    {
+        "year", "quarter", "month", "week", "day", "hour", "minute", "second",
+    };
+
+    private static bool IsValidDateTruncUnit(CqmExpression expression) =>
+        expression is CqmLiteralExpression { Value.ValueKind: JsonValueKind.String } literal
+        && DateTruncUnits.Contains(literal.Value.GetString()!.ToLowerInvariant());
+
+    private static CqmType? Coalesce(CqmType[] values, Context context, string path)
+    {
+        if (values.Length == 0 || values.Skip(1).Any(type => !Compatible(values[0], type)))
+        {
+            return Mismatch(context, path, "coalesce requires compatible arguments.");
+        }
+
+        var scalar = values[0].Scalar;
+        if (values.All(type => type.IsNumeric))
+        {
+            scalar = values.Aggregate((left, right) => Promote(left, right)).Scalar;
+        }
+
+        return new CqmType(scalar, values.All(type => type.IsNullable));
+    }
 
     private static bool Compatible(CqmType left, CqmType right)
     {

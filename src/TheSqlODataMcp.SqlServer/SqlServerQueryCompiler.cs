@@ -179,7 +179,7 @@ public sealed class SqlServerQueryCompiler
                 CqmOperator.Add => $"({arguments[0]} + {arguments[1]})",
                 CqmOperator.Subtract => $"({arguments[0]} - {arguments[1]})",
                 CqmOperator.Multiply => $"({arguments[0]} * {arguments[1]})",
-                CqmOperator.Divide => $"({arguments[0]} / NULLIF({arguments[1]}, 0))",
+                CqmOperator.Divide => $"({arguments[0]} / {arguments[1]})",
                 CqmOperator.Modulo => $"({arguments[0]} % {arguments[1]})",
                 CqmOperator.Negate => $"(-{arguments[0]})",
                 _ => throw new SqlServerCompilationException("compile.operatorUnsupported", $"The operator '{op.Operator}' is not supported."),
@@ -222,7 +222,9 @@ public sealed class SqlServerQueryCompiler
             return aggregate.Aggregate switch
             {
                 CqmAggregate.Count => $"COUNT_BIG({distinct}{argument})",
-                CqmAggregate.Sum => $"SUM({distinct}{argument})",
+                CqmAggregate.Sum => IsIntegerExpression(aggregate.Expression!)
+                    ? $"SUM({distinct}CAST({argument} AS bigint))"
+                    : $"SUM({distinct}{argument})",
                 CqmAggregate.Average => IsIntegerExpression(aggregate.Expression!)
                     ? $"AVG({distinct}CAST({argument} AS decimal(38, 19)))"
                     : $"AVG({distinct}{argument})",
@@ -236,7 +238,9 @@ public sealed class SqlServerQueryCompiler
         {
             CqmFieldExpression field => FieldType(field) is CanonicalScalarType.Int16 or CanonicalScalarType.Int32 or CanonicalScalarType.Int64,
             CqmLiteralExpression { Type: CanonicalScalarType.Int16 or CanonicalScalarType.Int32 or CanonicalScalarType.Int64 } => true,
-            CqmOperatorExpression { Operator: CqmOperator.Add or CqmOperator.Subtract or CqmOperator.Multiply or CqmOperator.Modulo or CqmOperator.Negate } op =>
+            CqmLiteralExpression { Type: null, Value.ValueKind: System.Text.Json.JsonValueKind.Number } literal
+                when literal.Value.TryGetInt64(out _) => true,
+            CqmOperatorExpression { Operator: CqmOperator.Add or CqmOperator.Subtract or CqmOperator.Multiply or CqmOperator.Divide or CqmOperator.Modulo or CqmOperator.Negate } op =>
                 op.Arguments.All(IsIntegerExpression),
             _ => false,
         };
@@ -301,6 +305,18 @@ public sealed class SqlServerQueryCompiler
             {
                 return " ORDER BY " + string.Join(", ", query.OrderBy.Select(item =>
                     $"{Expression(item.Expression)} {(item.Direction == CqmSortDirection.Desc ? "DESC" : "ASC")}"));
+            }
+
+            if (Plan.IsAnalytical || query.Distinct)
+            {
+                if (query.Page.Offset > 0)
+                {
+                    throw new SqlServerCompilationException(
+                        "cqm.orderRequired",
+                        "A nonzero offset requires an explicit ordering for analytical or distinct queries.");
+                }
+
+                return " ORDER BY (SELECT NULL)";
             }
 
             var root = Plan.Bound.FindEntity(query.From.Alias);

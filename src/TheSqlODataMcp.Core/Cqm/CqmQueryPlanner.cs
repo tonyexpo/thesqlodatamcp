@@ -60,6 +60,17 @@ public static class CqmQueryPlanner
         }
 
         var errors = new List<CqmValidationError>();
+        for (var index = 0; index < bound.Query.OrderBy.Count; index++)
+        {
+            if (bound.Query.OrderBy[index].Expression is CqmLiteralExpression)
+            {
+                errors.Add(new CqmValidationError(
+                    CqmValidationErrorCodes.CapabilityUnsupported,
+                    $"$.orderBy[{index}].expression",
+                    "A literal cannot be used as an order key."));
+            }
+        }
+
         var analytical = IsAnalytical(bound.Query);
         ValidateGrouping(bound.Query, analytical, errors);
         ValidateJoins(bound.Query, errors);
@@ -74,7 +85,8 @@ public static class CqmQueryPlanner
     private static bool IsAnalytical(CqmQuery query) =>
         query.GroupBy.Count > 0
         || query.Select.Any(item => ContainsAggregate(item.Expression))
-        || (query.Having is not null && ContainsAggregate(query.Having));
+        || query.Having is not null
+        || query.OrderBy.Any(item => ContainsAggregate(item.Expression));
 
     private static bool ContainsAggregate(CqmExpression expression) => expression switch
     {
@@ -131,17 +143,60 @@ public static class CqmQueryPlanner
                         $"$.orderBy[{index}].expression.alias",
                         "An ordered alias must resolve to an aggregate or a grouped expression."));
                 }
-
-                continue;
             }
-
-            if (!query.GroupBy.Any(group => StructuralEquals(group, expression)))
+            else if (!query.GroupBy.Any(group => StructuralEquals(group, expression)))
             {
                 errors.Add(new CqmValidationError(
                     CqmValidationErrorCodes.GroupByIncomplete,
                     $"$.orderBy[{index}].expression",
                     "An ordered non-aggregate expression must appear in groupBy."));
             }
+        }
+
+        if (query.Having is not null)
+        {
+            ValidateGroupedReferences(query, query.Having, "$.having", errors);
+        }
+    }
+
+    private static void ValidateGroupedReferences(CqmQuery query, CqmExpression expression, string path, List<CqmValidationError> errors)
+    {
+        switch (expression)
+        {
+            case CqmAggregateExpression:
+                return;
+            case CqmAliasExpression alias:
+                var selected = query.Select.FirstOrDefault(item => string.Equals(item.Alias, alias.Alias, StringComparison.Ordinal));
+                if (selected is not null && !ContainsAggregate(selected.Expression))
+                {
+                    ValidateGroupedReferences(query, selected.Expression, $"{path}.alias", errors);
+                }
+
+                return;
+            case CqmFieldExpression field:
+                if (!query.GroupBy.Any(group => StructuralEquals(group, field)))
+                {
+                    errors.Add(new CqmValidationError(
+                        CqmValidationErrorCodes.GroupByIncomplete,
+                        $"{path}.field",
+                        $"The field '{field.Field}' must appear in groupBy."));
+                }
+
+                return;
+            case CqmOperatorExpression op:
+                for (var index = 0; index < op.Arguments.Count; index++)
+                {
+                    ValidateGroupedReferences(query, op.Arguments[index], $"{path}.arguments[{index}]", errors);
+                }
+
+                return;
+            case CqmFunctionExpression function:
+                for (var index = 0; index < function.Arguments.Count; index++)
+                {
+                    ValidateGroupedReferences(query, function.Arguments[index], $"{path}.arguments[{index}]", errors);
+                }
+
+                return;
         }
     }
 

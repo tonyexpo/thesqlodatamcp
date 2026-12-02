@@ -115,6 +115,74 @@ public sealed class CqmTypeAndPlanTests
     }
 
     [Fact]
+    public void RejectsDateTruncOnTime()
+    {
+        var query = Query(
+            select: [Item("t", new CqmFunctionExpression(CqmFunction.DateTrunc, [new CqmLiteralExpression(Json("hour")), new CqmFieldExpression("i.TimeValue")]))]);
+
+        var result = CqmTypeChecker.Check(Bind(query));
+
+        Assert.Contains(result.Errors, error => error.Code == CqmValidationErrorCodes.CapabilityUnsupported);
+    }
+
+    [Fact]
+    public void SumWidensIntegersAndCoalescePromotesNumerics()
+    {
+        var query = Query(
+            select:
+            [
+                Item("sum", new CqmAggregateExpression(CqmAggregate.Sum, new CqmFieldExpression("i.SmallValue"))),
+                Item("coalesce", new CqmFunctionExpression(CqmFunction.Coalesce,
+                    [new CqmFieldExpression("i.NetAmount"), new CqmLiteralExpression(Json(1.5))])),
+            ]);
+
+        var result = CqmTypeChecker.Check(Bind(query));
+
+        Assert.True(result.Succeeded, Describe(result.Errors));
+        Assert.Equal(CanonicalScalarType.Int64, result.Columns[0].Type.Scalar);
+        Assert.Equal(CanonicalScalarType.Decimal, result.Columns[1].Type.Scalar);
+    }
+
+    [Fact]
+    public void LeftJoinFieldsBecomeNullable()
+    {
+        var query = Query(
+            select: [Item("country", "c.Country")],
+            joins: [new CqmJoin(CqmJoinType.Left, new CqmEntitySource("sales.Customers", "c"), relationship: "FK_Invoices_Customer")]);
+
+        var result = CqmTypeChecker.Check(Bind(query));
+
+        Assert.True(result.Succeeded, Describe(result.Errors));
+        Assert.True(result.Columns[0].Type.IsNullable);
+    }
+
+    [Fact]
+    public void RejectsHavingFieldThatIsNotGrouped()
+    {
+        var query = Query(
+            select: [Item("count", new CqmAggregateExpression(CqmAggregate.Count))],
+            having: new CqmOperatorExpression(CqmOperator.Gt, [new CqmFieldExpression("i.CustomerId"), new CqmLiteralExpression(Json(1))]));
+
+        var result = CqmQueryPlanner.Plan(Bind(query));
+
+        Assert.Contains(result.Errors, error => error.Code == CqmValidationErrorCodes.GroupByIncomplete && error.Path == "$.having.arguments[0].field");
+    }
+
+    [Fact]
+    public void RejectsLiteralOrderKey()
+    {
+        var query = new CqmQuery(
+            new CqmEntitySource("sales.Invoices", "i"),
+            new CqmPage(10, 0),
+            select: [Item("id", "i.InvoiceId")],
+            orderBy: [new CqmOrderBy(new CqmLiteralExpression(Json(1)), CqmSortDirection.Asc)]);
+
+        var result = CqmQueryPlanner.Plan(Bind(query));
+
+        Assert.Contains(result.Errors, error => error.Code == CqmValidationErrorCodes.CapabilityUnsupported && error.Path == "$.orderBy[0].expression");
+    }
+
+    [Fact]
     public void CapabilitiesExposeTheV1Vocabulary()
     {
         Assert.Contains(CqmOperator.And, CqmCapabilities.Operators);
@@ -137,14 +205,16 @@ public sealed class CqmTypeAndPlanTests
         CqmSelectItem[]? select = null,
         CqmJoin[]? joins = null,
         CqmExpression? where = null,
-        CqmExpression[]? groupBy = null) =>
+        CqmExpression[]? groupBy = null,
+        CqmExpression? having = null) =>
         new(
             new CqmEntitySource("sales.Invoices", "i"),
             new CqmPage(100, 0),
             joins,
             select ?? [Item("id", "i.InvoiceId"), Item("amount", "i.NetAmount")],
             where,
-            groupBy);
+            groupBy,
+            having);
 
     private static CqmSelectItem Item(string alias, string field) => new(new CqmFieldExpression(field), alias);
 
@@ -159,6 +229,8 @@ public sealed class CqmTypeAndPlanTests
                 Field("InvoiceId", 1, CanonicalScalarType.Int32, isNullable: false),
                 Field("CustomerId", 2, CanonicalScalarType.Int32, isNullable: false),
                 Field("NetAmount", 3, CanonicalScalarType.Decimal, isNullable: true),
+                Field("SmallValue", 4, CanonicalScalarType.Int16, isNullable: false),
+                Field("TimeValue", 5, CanonicalScalarType.Time, isNullable: false),
             ],
             relationships:
             [
@@ -180,6 +252,9 @@ public sealed class CqmTypeAndPlanTests
         new(name, ordinal, type, new ProviderTypeDetails(type == CanonicalScalarType.String ? "nvarchar" : "int", "x", 4, 10, 0), isNullable);
 
     private static System.Text.Json.JsonElement Json(int value) =>
+        System.Text.Json.JsonDocument.Parse(value.ToString(System.Globalization.CultureInfo.InvariantCulture)).RootElement.Clone();
+
+    private static System.Text.Json.JsonElement Json(double value) =>
         System.Text.Json.JsonDocument.Parse(value.ToString(System.Globalization.CultureInfo.InvariantCulture)).RootElement.Clone();
 
     private static System.Text.Json.JsonElement Json(string value) =>

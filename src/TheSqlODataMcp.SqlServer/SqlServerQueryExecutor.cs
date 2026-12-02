@@ -1,3 +1,4 @@
+using System.Text;
 using System.Data;
 using System.Diagnostics;
 using System.Globalization;
@@ -138,7 +139,7 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
         {
             return QueryExecutionResult.Failure("execution.failed", "The query could not be executed.");
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException or InvalidCastException or OverflowException)
         {
             return QueryExecutionResult.Failure("execution.failed", "The query could not be executed.");
         }
@@ -197,18 +198,45 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
                 }
 
                 var row = new object?[plan.Columns.Count];
+                var overBudget = false;
                 for (var index = 0; index < plan.Columns.Count; index++)
                 {
-                    var value = await reader.IsDBNullAsync(index, cancellationToken).ConfigureAwait(false)
-                        ? null
-                        : ReadValue(reader.GetValue(index), plan.Columns[index].Type.Scalar);
-                    row[index] = value;
-                    bytes += EstimateBytes(value);
+                    if (await reader.IsDBNullAsync(index, cancellationToken).ConfigureAwait(false))
+                    {
+                        row[index] = null;
+                        bytes += 4;
+                        continue;
+                    }
+
+                    var scalar = plan.Columns[index].Type.Scalar;
+                    if (scalar is CanonicalScalarType.String or CanonicalScalarType.Json)
+                    {
+                        var read = ReadBoundedString(reader, index, options.MaxResultBytes - bytes, out overBudget);
+                        row[index] = read;
+                        bytes += EstimateBytes(read);
+                    }
+                    else if (scalar == CanonicalScalarType.Binary)
+                    {
+                        var read = ReadBoundedBytes(reader, index, options.MaxResultBytes - bytes, out overBudget);
+                        row[index] = read;
+                        bytes += EstimateBytes(read);
+                    }
+                    else
+                    {
+                        var value = ReadValue(reader.GetValue(index), scalar);
+                        row[index] = value;
+                        bytes += EstimateBytes(value);
+                    }
+
+                    if (overBudget)
+                    {
+                        truncated = true;
+                        break;
+                    }
                 }
 
-                if (bytes > options.MaxResultBytes)
+                if (overBudget)
                 {
-                    truncated = true;
                     break;
                 }
 
@@ -217,7 +245,7 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
         }
 
         stopwatch.Stop();
-        var nextOffset = rows.Count == query.Page.Limit && !truncated ? query.Page.Offset + rows.Count : (int?)null;
+        var nextOffset = truncated || rows.Count == query.Page.Limit ? query.Page.Offset + rows.Count : (int?)null;
         var envelope = new QueryResultEnvelope(
             plan.Columns.Select(column => new QueryResultColumn(column.Alias, column.Type.Scalar)).ToArray(),
             rows,
@@ -247,6 +275,62 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
 
             sqlParameter.Value = parameter.Value ?? DBNull.Value;
         }
+    }
+
+    private static string ReadBoundedString(SqlDataReader reader, int index, long remainingBytes, out bool overBudget)
+    {
+        overBudget = false;
+        var builder = new StringBuilder();
+        var bufferSize = (int)Math.Clamp(remainingBytes + 1, 1, 8192);
+        var buffer = new char[bufferSize];
+        long offset = 0;
+        while (true)
+        {
+            var read = reader.GetChars(index, offset, buffer, 0, buffer.Length);
+            if (read == 0)
+            {
+                break;
+            }
+
+            offset += read;
+            if ((offset * 2L) > remainingBytes)
+            {
+                overBudget = true;
+                break;
+            }
+
+            builder.Append(buffer, 0, (int)read);
+        }
+
+        return builder.ToString();
+    }
+
+    private static byte[] ReadBoundedBytes(SqlDataReader reader, int index, long remainingBytes, out bool overBudget)
+    {
+        overBudget = false;
+        using var stream = new MemoryStream();
+        var bufferSize = (int)Math.Clamp(remainingBytes + 1, 1, 8192);
+        var buffer = new byte[bufferSize];
+        long offset = 0;
+        while (true)
+        {
+            var read = reader.GetBytes(index, offset, buffer, 0, buffer.Length);
+            if (read == 0)
+            {
+                break;
+            }
+
+            offset += read;
+            if (offset > remainingBytes)
+            {
+                overBudget = true;
+                break;
+            }
+
+            stream.Write(buffer, 0, (int)read);
+        }
+
+        return stream.ToArray();
     }
 
     private static object? ReadValue(object value, CanonicalScalarType type) => type switch

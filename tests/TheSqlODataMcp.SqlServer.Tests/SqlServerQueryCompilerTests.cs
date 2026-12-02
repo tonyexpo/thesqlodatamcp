@@ -72,6 +72,35 @@ public sealed class SqlServerQueryCompilerTests
     }
 
     [Fact]
+    public void AnalyticalAndDistinctQueriesWithoutExplicitOrderingUseAStablePlaceholderOrder()
+    {
+        var analytical = Compile(Query(
+            select: [Item("count", new CqmAggregateExpression(CqmAggregate.Count))]));
+        var distinct = Compile(Query(
+            select: [Item("country", "c.Country")],
+            joins: [new CqmJoin(CqmJoinType.Inner, new CqmEntitySource("sales.Customers", "c"), relationship: "FK_Invoices_Customer")],
+            distinct: true));
+
+        Assert.Contains("ORDER BY (SELECT NULL)", analytical.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("[i].[InvoiceId] ASC", analytical.Sql, StringComparison.Ordinal);
+        Assert.Contains("ORDER BY (SELECT NULL)", distinct.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WidensIntegerSumAndCastsIntegerDivisionAverage()
+    {
+        var sum = Compile(Query(
+            select: [Item("total", new CqmAggregateExpression(CqmAggregate.Sum, new CqmFieldExpression("i.CustomerId")))]));
+        var average = Compile(Query(
+            select: [Item("avg", new CqmAggregateExpression(
+                CqmAggregate.Average,
+                new CqmOperatorExpression(CqmOperator.Divide, [new CqmFieldExpression("i.CustomerId"), new CqmLiteralExpression(Json(3))])))]));
+
+        Assert.Contains("SUM(CAST([i].[CustomerId] AS bigint))", sum.Sql, StringComparison.Ordinal);
+        Assert.Contains("AVG(CAST(([i].[CustomerId] / @p0) AS decimal(38, 19)))", average.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AdversarialLiteralTextNeverReachesTheSql()
     {
         const string attack = "x' OR 1=1; DROP TABLE sales.Invoices; --";
@@ -138,7 +167,8 @@ public sealed class SqlServerQueryCompilerTests
         CqmExpression[]? groupBy = null,
         CqmExpression? having = null,
         CqmOrderBy[]? orderBy = null,
-        bool includeTotalCount = false) =>
+        bool includeTotalCount = false,
+        bool distinct = false) =>
         new(
             new CqmEntitySource("sales.Invoices", "i"),
             new CqmPage(25, 0),
@@ -148,7 +178,8 @@ public sealed class SqlServerQueryCompilerTests
             groupBy,
             having,
             orderBy,
-            includeTotalCount: includeTotalCount);
+            distinct,
+            includeTotalCount);
 
     private static CqmSelectItem Item(string alias, string field) => new(new CqmFieldExpression(field), alias);
 
