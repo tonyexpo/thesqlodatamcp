@@ -8,23 +8,23 @@ Current state only; history is in [changelog.md](changelog.md).
 | Item | Value |
 | --- | --- |
 | Milestone | 2 — CQM and SQL Server query engine |
-| Last implemented work | S0–S4: SQL-01a/01b, SQL-01d, SQL-02a–02d on `dev/m2-01-04`; Q1 fixes applied |
-| Pending QA | None — Q1 PASS_WITH_MINORS on `c8ca871`, Q1b PASS_WITH_MINORS on `9e92ca8` |
-| Next steps | Open PR-A, then S5–S8 (SQL-03…06) after the owner merges |
+| Last implemented work | S5–S8: SQL-03…06 normalization/typing, planning, compilation and execution on `dev/m2-05-08` |
+| Pending QA | Q2 adversarial review of S5–S8 |
+| Next steps | Q2, then PR-B for the owner merge |
 | Owner decision needed | None — SQL-00 defaults recorded in ADR 0017 |
-| Authorized work | S0–S4 implemented; S5–S8 only after the PR-A merge |
+| Authorized work | S5–S8 implemented; PR-B after Q2 |
 | `main` on GitHub | `4338e97` — QA0 merge |
-| Open PRs | PR-A (S1–S4), to be opened after Q1 |
+| Open PRs | PR-B (S5–S8), to be opened after Q2 |
 
 ## Gates (last verified)
 
 | Gate | Result | SHA |
 | --- | --- | --- |
 | Build | warning-free, 0 errors (local, candidate) | `dev/m2-01-04` |
-| Non-SQL tests | 412 pass (Core 262, Persistence 37, SqlServer 107, Integration 5, Protocol 1) | candidate |
+| Non-SQL tests | 426 pass (Core 270, Persistence 37, SqlServer 113, Integration 5, Protocol 1) | candidate |
 | Formatter, Markdown links | pass | candidate |
 | Fixture-static | 3 pass | candidate |
-| Real SQL Server (`sql1`, SQL Server 2025) | 4 pass, serialized collection | candidate |
+| Real SQL Server (`sql1`, SQL Server 2025) | 6 pass, serialized collection | candidate |
 | GitHub Actions | manual-only (D-03); local gates are the oracle | — |
 
 ## Steps
@@ -38,7 +38,7 @@ Current state only; history is in [changelog.md](changelog.md).
 | SQL-01a, SQL-01b | IMPLEMENTED_PENDING_QA (S1) |
 | SQL-01d | IMPLEMENTED_PENDING_QA (S2; closes Checkpoint B) |
 | SQL-02a…02d | IMPLEMENTED_PENDING_QA (S3–S4; closes Checkpoint C) |
-| SQL-03…06 (query engine) | PLANNED — S5–S8, after the PR-A merge |
+| SQL-03…06 (query engine) | IMPLEMENTED_PENDING_QA (S5–S8) |
 | SQL-07…17 (host, OAuth, adapters, release) | PLANNED — no host code before checkpoint C |
 
 ## Open findings
@@ -65,5 +65,5 @@ None.
 - The published CQM schema is a client contract; the server verdict is authoritative (some evaluators accept
   out-of-range `int64` literals that the server rejects).
 - The local real-SQL gate serializes the two integration classes (QA8-01 fixed); GitHub Actions is manual-only.
-- The CQM is bound and limited but not executable: type inference, normalization, joins, compilation and execution
-  remain S5–S8.
+- The CQM is executable at library level; the HTTP host, OAuth, backoffice, OData and MCP adapters remain M3+.
+- `page` bounds returned rows, not source scan cost; timeouts and database-side budgets still apply.

@@ -126,9 +126,21 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
         {
             return QueryExecutionResult.Failure("execution.timeout", "The query timed out.");
         }
-        catch (SqlException)
+        catch (SourceUnavailableException)
         {
             return QueryExecutionResult.Failure("execution.sourceUnavailable", "The reporting source is unavailable.");
+        }
+        catch (SqlException ex) when (ex.Number is 2 or 53 or 4060 or 18456 or -1 or 10060 or 10061 or 11001 or 40613)
+        {
+            return QueryExecutionResult.Failure("execution.sourceUnavailable", "The reporting source is unavailable.");
+        }
+        catch (SqlException)
+        {
+            return QueryExecutionResult.Failure("execution.failed", "The query could not be executed.");
+        }
+        catch (InvalidOperationException)
+        {
+            return QueryExecutionResult.Failure("execution.failed", "The query could not be executed.");
         }
         finally
         {
@@ -145,7 +157,14 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
     {
         var stopwatch = Stopwatch.StartNew();
         await using var connection = new SqlConnection(connectionString);
-        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (SqlException ex)
+        {
+            throw new SourceUnavailableException(ex);
+        }
 
         await using var command = connection.CreateCommand();
         command.CommandText = compiled.Sql;
@@ -249,4 +268,7 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
         byte[] bytes => 8 + bytes.Length,
         _ => 16,
     };
+    private sealed class SourceUnavailableException(Exception inner) : Exception("The reporting source is unavailable.", inner)
+    {
+    }
 }
