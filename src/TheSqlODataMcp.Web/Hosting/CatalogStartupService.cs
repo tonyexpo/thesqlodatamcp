@@ -1,0 +1,168 @@
+using Microsoft.Extensions.DependencyInjection;
+using TheSqlODataMcp.Core.Catalog;
+using TheSqlODataMcp.Persistence.CatalogStore;
+
+namespace TheSqlODataMcp.Web.Hosting;
+
+/// <summary>
+/// The controlled startup loop from handoff §16: liveness is available immediately, then the catalog
+/// pipeline runs (control store → last active revision → overlay → introspection → merge/validate →
+/// activation → exposed catalog) and only a successful result reports readiness.
+///
+/// Transient failures (source down, control store busy) retry after <c>Catalog:RetrySeconds</c>;
+/// permanent failures (invalid overlay, missing catalog in <c>Disabled</c> mode, corrupt revision) leave
+/// readiness false without a hot retry loop.
+/// </summary>
+public sealed class CatalogStartupService : BackgroundService
+{
+    private readonly IServiceScopeFactory scopeFactory;
+    private readonly ITechnicalCatalogSource source;
+    private readonly GatewaySettings settings;
+    private readonly GatewayReadiness readiness;
+    private readonly GatewayCatalog catalog;
+    private readonly ILogger<CatalogStartupService> logger;
+
+    public CatalogStartupService(
+        IServiceScopeFactory scopeFactory,
+        ITechnicalCatalogSource source,
+        GatewaySettings settings,
+        GatewayReadiness readiness,
+        GatewayCatalog catalog,
+        ILogger<CatalogStartupService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(scopeFactory);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(readiness);
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        this.scopeFactory = scopeFactory;
+        this.source = source;
+        this.settings = settings;
+        this.readiness = readiness;
+        this.catalog = catalog;
+        this.logger = logger;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        GatewayLog.StartupBegun(logger, settings.BootstrapMode);
+        LogTrustConfiguration();
+        readiness.ReportStarting();
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            CatalogStartupResult result;
+            try
+            {
+                await using var scope = scopeFactory.CreateAsyncScope();
+                var runner = new CatalogStartupRunner(
+                    scope.ServiceProvider.GetRequiredService<ControlStoreDbContext>(),
+                    source,
+                    new CatalogStartupInputs(settings.BootstrapMode, settings.BootstrapMarkdownPath, settings.BootstrapYamlPath));
+
+                result = await runner.RunAsync(DateTimeOffset.UtcNow, stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception exception)
+            {
+                readiness.ReportNotReady(GatewayReadinessReasons.CatalogInvalid);
+                GatewayLog.PermanentFailure(logger, exception.GetType().Name);
+                return;
+            }
+
+            if (Apply(result))
+            {
+                return;
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(settings.BootstrapRetrySeconds), stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+
+        GatewayLog.StartupStopped(logger);
+    }
+
+    /// <summary>Projects one pipeline result onto readiness. Returns false when the loop should retry.</summary>
+    private bool Apply(CatalogStartupResult result)
+    {
+        switch (result.Outcome)
+        {
+            case CatalogStartupOutcome.Ready when result.Catalog is not null && result.RevisionId is { } revision:
+                catalog.Set(result.Catalog);
+                readiness.ReportReady(revision, result.ActivatedAt, result.EntityCount, result.Warnings);
+                GatewayLog.Ready(logger, revision, result.EntityCount);
+                LogWarnings(result);
+                return true;
+
+            case CatalogStartupOutcome.RetryControlStore:
+                readiness.ReportNotReady(GatewayReadinessReasons.ControlStoreUnavailable);
+                GatewayLog.ControlStoreUnavailable(logger, FirstCode(result), settings.BootstrapRetrySeconds);
+                return false;
+
+            case CatalogStartupOutcome.RetrySource:
+                readiness.ReportNotReady(GatewayReadinessReasons.SourceUnavailable);
+                GatewayLog.SourceUnavailable(logger, FirstCode(result), settings.BootstrapRetrySeconds);
+                return false;
+
+            case CatalogStartupOutcome.CatalogMissing:
+                readiness.ReportNotReady(GatewayReadinessReasons.CatalogMissing);
+                GatewayLog.CatalogMissing(logger);
+                return true;
+
+            default:
+                readiness.ReportNotReady(GatewayReadinessReasons.CatalogInvalid);
+                GatewayLog.CandidateRejected(logger, result.ErrorCodes.Count, FirstCode(result));
+                return true;
+        }
+    }
+
+    private void LogWarnings(CatalogStartupResult result)
+    {
+        foreach (var warning in result.Warnings)
+        {
+            if (string.Equals(warning, CatalogStartupWarningCodes.CatalogActivationRejected, StringComparison.Ordinal))
+            {
+                GatewayLog.ActivationRejected(logger, "timestamp-not-monotonic");
+            }
+            else if (string.Equals(warning, CatalogStartupWarningCodes.CatalogRefreshFailed, StringComparison.Ordinal))
+            {
+                GatewayLog.CandidateRejected(logger, result.ErrorCodes.Count, FirstCode(result));
+            }
+        }
+    }
+
+    private static string FirstCode(CatalogStartupResult result) =>
+        result.ErrorCodes.Count == 0 ? "none" : result.ErrorCodes[0];
+
+    private void LogTrustConfiguration()
+    {
+        if (settings.AdminEnabled)
+        {
+            GatewayLog.AdminEnabled(logger);
+        }
+        else
+        {
+            GatewayLog.AdminDisabled(logger);
+        }
+
+        if (settings.TrustForwardedHeaders)
+        {
+            GatewayLog.ForwardedHeadersEnabled(
+                logger,
+                settings.TrustedProxies.Count,
+                settings.TrustedNetworks.Count,
+                settings.ForwardedHeaderLimit);
+        }
+    }
+}

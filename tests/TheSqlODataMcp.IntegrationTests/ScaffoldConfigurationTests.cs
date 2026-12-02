@@ -21,7 +21,7 @@ public sealed class ScaffoldConfigurationTests
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "appsettings.json")));
         var configuration = document.RootElement;
 
-        foreach (var section in new[] { "DataSource", "ControlStore", "Catalog", "Query", "OAuth", "Admin", "Hosting", "Features" })
+        foreach (var section in new[] { "DataSource", "ControlStore", "Catalog", "Query", "OAuth", "Admin", "Hosting", "Mcp", "Features" })
         {
             Assert.True(configuration.TryGetProperty(section, out _), $"Missing {section} configuration section.");
         }
@@ -36,7 +36,12 @@ public sealed class ScaffoldConfigurationTests
         Assert.Equal(100, configuration.GetProperty("OAuth").GetProperty("DynamicRegistrationLimit").GetInt32());
         Assert.Equal(string.Empty, configuration.GetProperty("Admin").GetProperty("BootstrapToken").GetString());
         Assert.Equal(string.Empty, configuration.GetProperty("Hosting").GetProperty("PublicBaseUrl").GetString());
-        Assert.True(configuration.GetProperty("Hosting").GetProperty("TrustForwardedHeaders").GetBoolean());
+        Assert.False(configuration.GetProperty("Hosting").GetProperty("TrustForwardedHeaders").GetBoolean());
+        Assert.Empty(configuration.GetProperty("Hosting").GetProperty("TrustedProxies").EnumerateArray());
+        Assert.Empty(configuration.GetProperty("Hosting").GetProperty("TrustedNetworks").EnumerateArray());
+        Assert.Equal(30, configuration.GetProperty("Catalog").GetProperty("RetrySeconds").GetInt32());
+        Assert.Empty(configuration.GetProperty("Mcp").GetProperty("AllowedOrigins").EnumerateArray());
+        Assert.False(configuration.GetProperty("Features").GetProperty("Mcp").GetBoolean());
     }
 
     [Fact]
@@ -47,6 +52,7 @@ public sealed class ScaffoldConfigurationTests
         Assert.Equal("7.3.0", packageVersions["JsonSchema.Net"]);
         Assert.Equal("0.42.0", packageVersions["Markdig"]);
         Assert.Equal("9.5.0", packageVersions["Microsoft.AspNetCore.OData"]);
+        Assert.Equal("10.0.13", packageVersions["Microsoft.AspNetCore.Mvc.Testing"]);
         Assert.Equal("6.1.8", packageVersions["Microsoft.Data.SqlClient"]);
         Assert.Equal("10.0.11", packageVersions["Microsoft.EntityFrameworkCore.Design"]);
         Assert.Equal("10.0.11", packageVersions["Microsoft.EntityFrameworkCore.Sqlite"]);

@@ -91,7 +91,7 @@ public sealed class CatalogRevisionStore
             && (activatedAt < currentActivatedAt
                 || (activatedAt == currentActivatedAt && id <= current.Id)))
         {
-            throw new InvalidOperationException(
+            throw new CatalogActivationRejectedException(
                 $"Catalog revision {id} cannot be activated at {activatedAt:O}: the active revision "
                 + $"{current.Id} is already active at {currentActivatedAt:O}. Activation timestamps must increase "
                 + "monotonically, so a clock rollback cannot create a revision that GetActiveAsync would not select.");

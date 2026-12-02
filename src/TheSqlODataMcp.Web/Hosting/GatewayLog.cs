@@ -1,0 +1,56 @@
+using Microsoft.Extensions.Logging;
+using TheSqlODataMcp.Core.Catalog;
+
+namespace TheSqlODataMcp.Web.Hosting;
+
+/// <summary>
+/// Source-generated log messages. Every message carries category-level facts only: never a connection
+/// string, administrator token, literal value, catalog name, result row or full Markdown (handoff §20).
+/// </summary>
+internal static partial class GatewayLog
+{
+    [LoggerMessage(EventId = 1000, Level = LogLevel.Information, Message = "Gateway startup begun (bootstrap mode {BootstrapMode}); liveness is available, readiness is not.")]
+    public static partial void StartupBegun(ILogger logger, CatalogBootstrapMode bootstrapMode);
+
+    [LoggerMessage(EventId = 1001, Level = LogLevel.Information, Message = "Control store migrated and opened.")]
+    public static partial void ControlStoreReady(ILogger logger);
+
+    [LoggerMessage(EventId = 1002, Level = LogLevel.Information, Message = "Loaded active catalog revision {Revision}.")]
+    public static partial void ActiveRevisionLoaded(ILogger logger, long revision);
+
+    [LoggerMessage(EventId = 1003, Level = LogLevel.Information, Message = "Gateway is ready with catalog revision {Revision} ({Entities} exposed entities).")]
+    public static partial void Ready(ILogger logger, long revision, int entities);
+
+    [LoggerMessage(EventId = 1004, Level = LogLevel.Warning, Message = "Source introspection failed ({Reason}); readiness stays false and startup will retry in {Seconds} seconds.")]
+    public static partial void SourceUnavailable(ILogger logger, string reason, int seconds);
+
+    [LoggerMessage(EventId = 1005, Level = LogLevel.Warning, Message = "Control store is unavailable ({Reason}); readiness stays false and startup will retry in {Seconds} seconds.")]
+    public static partial void ControlStoreUnavailable(ILogger logger, string reason, int seconds);
+
+    [LoggerMessage(EventId = 1006, Level = LogLevel.Warning, Message = "The catalog candidate was rejected with {ErrorCount} validation error(s); the last valid revision is preserved. First code: {FirstCode}.")]
+    public static partial void CandidateRejected(ILogger logger, int errorCount, string firstCode);
+
+    [LoggerMessage(EventId = 1007, Level = LogLevel.Warning, Message = "Catalog activation was rejected ({Reason}); the last valid revision is preserved.")]
+    public static partial void ActivationRejected(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 1008, Level = LogLevel.Error, Message = "Gateway startup failed with {ExceptionType}; readiness stays false and no automatic retry is scheduled.")]
+    public static partial void PermanentFailure(ILogger logger, string exceptionType);
+
+    [LoggerMessage(EventId = 1009, Level = LogLevel.Warning, Message = "No catalog revision is active and the bootstrap mode is Disabled; readiness stays false.")]
+    public static partial void CatalogMissing(ILogger logger);
+
+    [LoggerMessage(EventId = 1010, Level = LogLevel.Information, Message = "Administrator surface is disabled: Admin:BootstrapToken is empty.")]
+    public static partial void AdminDisabled(ILogger logger);
+
+    [LoggerMessage(EventId = 1011, Level = LogLevel.Information, Message = "Administrator surface is enabled with a configured bootstrap token.")]
+    public static partial void AdminEnabled(ILogger logger);
+
+    [LoggerMessage(EventId = 1012, Level = LogLevel.Information, Message = "Forwarded headers are trusted from {Proxies} explicit proxy address(es) and {Networks} network(s), limit {Limit}.")]
+    public static partial void ForwardedHeadersEnabled(ILogger logger, int proxies, int networks, int limit);
+
+    [LoggerMessage(EventId = 1013, Level = LogLevel.Warning, Message = "A bootstrap file exceeds the supported size and was rejected before parsing.")]
+    public static partial void BootstrapFileTooLarge(ILogger logger);
+
+    [LoggerMessage(EventId = 1014, Level = LogLevel.Information, Message = "Gateway startup stopped because the host is shutting down.")]
+    public static partial void StartupStopped(ILogger logger);
+}
