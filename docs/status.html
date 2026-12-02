@@ -16,41 +16,44 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}}@media(max-width:520px){.grid{grid-template-columns:1fr}.card,section{padding:15px}th,td{padding:7px 5px}}
 </style></head><body><main>
 <header><div class="topline"><div><div class="eyebrow">Read-only data gateway · updated 2026-12-02</div><h1>thesqlodatamcp</h1>
-<p class="muted">CQM / SQL Server today · MCP, OData, JSON and OAuth planned · Milestone 2</p></div><span class="badge">Q2C PASS · PR-B READY</span></div>
+<p class="muted">CQM / SQL Server engine + runnable host · MCP, OData, JSON and OAuth planned · Milestone 3</p></div><span class="badge">Q3B PASS · PR-C READY</span></div>
 <p><a href="status.md">status.md</a> · <a href="backlog.md">Backlog</a> · <a href="AI_DATA_GATEWAY_HANDOFF.md">Handoff</a> · <a href="architecture.md">Architecture</a> · <a href="decisions.md">Decisions</a> · <a href="qa-status.md">QA status</a> · <a href="changelog.md">Changelog</a></p></header>
 
 <div class="grid">
-<div class="card"><h2>Last work</h2><div class="metric warn">S5–S8</div><span class="muted">SQL-03…06 on <code>dev/m2-05-08</code></span></div>
-<div class="card"><h2>Tests</h2><div class="metric ok">433</div><span class="muted">Non-SQL tests; real SQL 6/6 on sql1</span></div>
+<div class="card"><h2>Last work</h2><div class="metric warn">SQL-07</div><span class="muted">host, readiness, TS-06 on <code>dev/m3-07</code></span></div>
+<div class="card"><h2>Tests</h2><div class="metric ok">478</div><span class="muted">Non-SQL tests; real SQL 7/7 on sql1</span></div>
 <div class="card"><h2>Verification</h2><div class="metric ok">LOCAL GATES</div><span class="muted">GitHub Actions manual only (D-03)</span></div>
-<div class="card"><h2>Findings</h2><div class="metric ok">No P0/P1</div><span class="muted">Q2c PASS_WITH_MINORS; QA8-03/04 + Q2c-03 deferred</span></div>
+<div class="card"><h2>Findings</h2><div class="metric ok">No P0/P1</div><span class="muted">Q3b PASS_WITH_MINORS; Q3-03/05/06/09/10/13 deferred</span></div>
 </div>
 
 <div class="split">
 <section><h2>Milestones</h2><div class="scroll" tabindex="0" role="region" aria-label="Milestones"><table><thead><tr><th>Milestone</th><th>Steps</th><th>State</th></tr></thead><tbody>
 <tr><td>0–1</td><td>Rebaseline, catalog foundation</td><td class="ok">DONE</td></tr>
-<tr><td>2</td><td>SQL-00 → 01a–d → 02a–d → 03–06</td><td class="warn">IN PROGRESS</td></tr>
-<tr><td>3</td><td>SQL-07–08 host, JSON API</td><td>PLANNED</td></tr>
+<tr><td>2</td><td>SQL-00 → 01a–d → 02a–d → 03–06</td><td class="ok">DONE</td></tr>
+<tr><td>3</td><td>SQL-07–08 host, JSON API</td><td class="warn">IN PROGRESS</td></tr>
 <tr><td>4</td><td>SQL-09–11 OAuth, backoffice</td><td>PLANNED</td></tr>
 <tr><td>5</td><td>SQL-12–14 OData, MCP, equivalence</td><td>PLANNED</td></tr>
 <tr><td>6</td><td>SQL-15–17 hardening, release</td><td>PLANNED</td></tr>
 </tbody></table></div></section>
 <section><h2>Your queue</h2><table><tbody>
-<tr><td>SQL-00</td><td>DONE — ADR 0017 records the support matrix</td></tr>
-<tr><td>Next range</td><td>Review Q2, then merge PR-B; M3 follows</td></tr>
+<tr><td>SQL-07</td><td>DONE — Q3b PASS_WITH_MINORS; ADR 0021</td></tr>
+<tr><td>Next range</td><td>Review Q3b, then merge PR-C; SQL-08 follows only after authorization</td></tr>
 <tr><td>UAT</td><td>None pending</td></tr>
 </tbody></table></section>
 </div>
 
 <section><h2>Open findings</h2><div class="scroll" tabindex="0" role="region" aria-label="Open findings"><table><thead><tr><th>ID</th><th>Severity</th><th>Target</th><th>Summary</th></tr></thead><tbody>
 <tr><td>TS-02</td><td>P1</td><td>SQL-01a</td><td>Closed by S1 exposure filters and startup validation</td></tr>
-<tr><td>TS-06</td><td>P1</td><td>SQL-07</td><td>Proxy trust, empty admin token, MCP Origin</td></tr>
+<tr><td>TS-06</td><td>P1</td><td>—</td><td>Closed by SQL-07 (MCP endpoint wiring in SQL-13)</td></tr>
 <tr><td>TS-01 wiring</td><td>P1</td><td>SQL-08/12/13</td><td><code>CatalogReadView</code> behind every public surface</td></tr>
 <tr><td>TS-05</td><td>P2</td><td>SQL-01b</td><td>Closed by S1 named diagnostics</td></tr>
 <tr><td>REL-NAME, ADR-0014-LIM, DCR</td><td>P2</td><td>SQL-04/07/10</td><td>Design risks from ADRs 0011, 0014, 0003</td></tr>
 <tr><td>TS-08/09/10</td><td>P3</td><td>SQL-15</td><td>Triaged design debt</td></tr>
 
-<tr><td>QA8-03/04</td><td>P2/P3</td><td>SQL-07/15</td><td>Configured-depth cost at the host; stale ADR wording</td></tr>
+<tr><td>Q3-05</td><td>P2</td><td>SQL-08</td><td>Enforce <code>Query:MaxAggregates</code> before queries are exposed</td></tr>
+<tr><td>Q3-03</td><td>P2</td><td>SQL-11</td><td>Classify permanent source errors with the source health test</td></tr>
+<tr><td>Q3-06/09/10/13</td><td>P3</td><td>SQL-09/11/13/16</td><td>Origin wiring, SQLite permissions, corrupt-revision recovery, startup UX</td></tr>
+<tr><td>QA8-04, Q2c-03, TS-08/09/10</td><td>P3</td><td>SQL-15</td><td>Hardening debt</td></tr>
 </tbody></table></div></section>
 <footer>Owner view of <a href="status.md">status.md</a>, which is the source of truth. History: <a href="changelog.md">changelog.md</a>.</footer>
 </main></body></html>

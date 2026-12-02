@@ -1,6 +1,6 @@
 # ADR 0021 — Gateway host lifecycle, readiness, and trust boundary
 
-- **Status:** Proposed (pending Q3 round 2)
+- **Status:** Accepted (2026-12-02, after Q3 and Q3b)
 - **Date:** 2026-12-02
 
 ## Context
@@ -113,14 +113,19 @@ The step must answer three questions the library could not:
 
 ## Acceptance evidence
 
-Implemented directly by the primary agent; independent Q3 review pending.
+Implemented directly by the primary agent. Q3 returned FAIL on `bace3d4` with two P1 (URI-form in-memory
+control store accepted; flaky configuration-test gate masking the validation error); both were fixed and Q3b
+returned PASS_WITH_MINORS on `91d628e` with no P0/P1. The remaining Q3 P2/P3 are recorded in the deferral list
+above and in `backlog.md`/`qa-status.md`; Q3b's five P3 notes were addressed (placeholder rule made reachable,
+architecture ordering corrected, empty-schema test made direct, probe dispose hardened, substring memory
+detection narrowed).
 
 Local gates on the SQL-07 candidate:
 
 - `dotnet build thesqlodatamcp.slnx --no-restore`: 0 warnings, 0 errors.
 - `dotnet test … --filter "Category!=SqlServerIntegration"`: 478 passed (Core 275, Persistence 37,
-  SqlServer 115, Integration 50, Protocol 1), including 45 new host/configuration/trust tests; the
-  configuration suite passed 20 consecutive repeated runs after Q3-02 was fixed.
+  SqlServer 115, Integration 50, Protocol 1), including 45 new host/configuration/trust tests; Q3b ran the
+  whole non-SQL suite 10 consecutive times and the configuration suite 20 times with no failure.
 - Fixture-static spike: 3 passed.
 - Real SQL Server (`sql1`, SQL Server 2025): 7 passed (6 previous + 1 host bootstrap test).
 - `dotnet format --verify-no-changes` and `eng/verify-markdown-links.sh`: pass.
@@ -135,3 +140,6 @@ Local gates on the SQL-07 candidate:
   wiring remains targeted at SQL-08/12/13).
 - The host trusts exactly the proxies configured; a deployment that forgets the trust list gets forwarded
   headers ignored rather than silently trusted.
+- A control-store path whose parent directory does not exist is accepted and retried as
+  `control-store-unavailable` rather than rejected at startup: a mounted volume can appear after the process
+  starts. Paths that exist but are directories, and non-durable in-memory/URI DSNs, are rejected immediately.

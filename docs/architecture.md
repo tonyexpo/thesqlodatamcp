@@ -35,8 +35,9 @@ Protocol syntax never reaches the provider directly. Every request becomes a ver
 ### Host and protocols
 
 - ASP.NET Core is the runtime host. SQL-07 adds the controlled startup sequence (SQLite migration, last active
-  revision, optional overlay import, source introspection, merge/validate, atomic activation, exposed catalog) and
-  anonymous liveness/readiness endpoints; no data surface exists until SQL-08+ (ADR 0021).
+  revision, source introspection, optional overlay import — validation needs the physical catalog — merge/validate,
+  atomic activation, exposed catalog) and anonymous liveness/readiness endpoints; no data surface exists until
+  SQL-08+ (ADR 0021).
 - Readiness requires a migrated control store, a loadable active revision and, when the bootstrap mode requires it, a
   reachable source. Transient failures retry; invalid configuration or catalogs stay not-ready without a hot loop.
 - Forwarded headers are default-deny: when trust is disabled the middleware processes no header at all, because an

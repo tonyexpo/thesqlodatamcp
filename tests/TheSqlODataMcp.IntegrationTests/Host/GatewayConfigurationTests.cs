@@ -25,16 +25,26 @@ public sealed class GatewayConfigurationTests
     }
 
     [Fact]
-    public async Task EmptyIncludedSchemasFailsStartup()
+    public void EmptyIncludedSchemasFailsValidation()
     {
-        var message = await CaptureStartupFailureAsync(settings =>
+        // The real appsettings.json contributes two entries; probe the validator directly so this asserts
+        // the empty-list rule itself rather than the empty-entry rule (Q3b-03).
+        var options = new GatewayOptions
         {
-            settings["DataSource:IncludedSchemas:0"] = string.Empty;
-            settings.Remove("DataSource:IncludedSchemas:1");
-            settings["DataSource:IncludedSchemas"] = null;
-        });
-        Assert.NotNull(message);
-        Assert.Contains("DataSource:IncludedSchemas", message, StringComparison.Ordinal);
+            DataSource = new DataSourceSection
+            {
+                ConnectionString = "Server=unused;Database=unused;User Id=user;Password=secret",
+                IncludedSchemas = [],
+            },
+            ControlStore = new ControlStoreSection { ConnectionString = "Data Source=unused.db" },
+        };
+
+        var result = new GatewayOptionsValidator(AppContext.BaseDirectory).Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(
+            result.Failures ?? [],
+            failure => failure.Contains("DataSource:IncludedSchemas", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -172,9 +182,10 @@ public sealed class GatewayConfigurationTests
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddGatewayHosting(builder.Configuration, builder.Environment.ContentRootPath);
 
-        var app = builder.Build();
+        WebApplication? app = null;
         try
         {
+            app = builder.Build();
             await app.StartAsync();
             return null;
         }
@@ -184,12 +195,16 @@ public sealed class GatewayConfigurationTests
         }
         finally
         {
-            try
+            if (app is not null)
             {
-                await app.DisposeAsync();
-            }
-            catch (ObjectDisposedException)
-            {
+                try
+                {
+                    await app.DisposeAsync();
+                }
+                catch (Exception)
+                {
+                    // A dispose failure must never replace the startup result this probe reports.
+                }
             }
         }
     }

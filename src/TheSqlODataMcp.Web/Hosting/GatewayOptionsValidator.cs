@@ -157,7 +157,7 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
                 errors.Add("ControlStore:ConnectionString must name a database file.");
             }
             else if (builder.Mode == SqliteOpenMode.Memory
-                || dataSource.Contains(":memory:", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(dataSource, ":memory:", StringComparison.OrdinalIgnoreCase)
                 || dataSource.Contains("mode=memory", StringComparison.OrdinalIgnoreCase))
             {
                 errors.Add("ControlStore:ConnectionString must be a file-backed database; an in-memory control store cannot survive a restart.");
@@ -316,13 +316,13 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
             return;
         }
 
-        if (token.Length is < MinimumAdminTokenLength or > MaximumAdminTokenLength)
-        {
-            errors.Add($"Admin:BootstrapToken must be between {MinimumAdminTokenLength} and {MaximumAdminTokenLength} characters, or empty to disable admin access.");
-        }
-        else if (PlaceholderAdminTokens.Contains(token, StringComparer.OrdinalIgnoreCase))
+        if (PlaceholderAdminTokens.Contains(token, StringComparer.OrdinalIgnoreCase))
         {
             errors.Add("Admin:BootstrapToken is a well-known placeholder; use a randomly generated secret or leave it empty.");
+        }
+        else if (token.Length is < MinimumAdminTokenLength or > MaximumAdminTokenLength)
+        {
+            errors.Add($"Admin:BootstrapToken must be between {MinimumAdminTokenLength} and {MaximumAdminTokenLength} characters, or empty to disable admin access.");
         }
     }
 

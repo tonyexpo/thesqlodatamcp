@@ -25,6 +25,16 @@
   dated QA reports and queues (kept in Git history); retired `main-qa` (tag `archive/main-qa-2026-11-09`).
 
 ### Added
+- SQL-07 (2026-12-02): runnable ASP.NET Core host with startup-only validation of all nine configuration sections,
+  SQLite control-store migration, last-active-revision loading, optional overlay import, source introspection,
+  atomic activation through `CatalogBootstrapCoordinator`, exposed-catalog publication and anonymous
+  `GET /health/live` / `GET /health/ready`. Readiness is false while starting, retries transient source/control-store
+  failures, preserves the last valid revision on invalid bootstrap or clock rollback, and never hot-loops on invalid
+  configuration. TS-06 is closed: forwarded headers are default-deny with an explicit proxy/network list,
+  `PublicBaseUrl`/TLS are validated, an empty admin token disables the administrator surface, and `McpOriginPolicy`
+  is default-deny (endpoint wiring in SQL-13). ADR 0021 records the lifecycle, the trust boundary and the deferrals.
+  Local gates: 478 non-SQL (10 consecutive runs), 3 fixture-static, 7/7 real SQL on `sql1`; Q3 FAIL (2 P1),
+  Q3b PASS_WITH_MINORS on `91d628e`.
 - S5–S8 (2026-12-02): CQM normalization and type inference (`CqmNormalizer`, `CqmTypeChecker`, capabilities);
   analytical/join planning (`CqmQueryPlanner`); one-SELECT SQL Server compiler with typed parameters, escaped catalog
   identifiers, controlled total count and portable `dateTrunc`; ADO.NET executor with read-only queries, cancellation,
