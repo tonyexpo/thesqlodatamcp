@@ -109,6 +109,9 @@ public sealed class GatewayTrustTests
 
         var settings = host.Services.GetRequiredService<GatewaySettings>();
         Assert.Equal(new Uri("https://gateway.test/"), settings.PublicBaseUrl);
+
+        var forwarded = host.Services.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;
+        Assert.Equal(ForwardedHeaders.None, forwarded.ForwardedHeaders);
     }
 
     [Theory]

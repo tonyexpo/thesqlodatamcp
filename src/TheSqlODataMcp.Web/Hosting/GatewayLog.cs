@@ -12,12 +12,6 @@ internal static partial class GatewayLog
     [LoggerMessage(EventId = 1000, Level = LogLevel.Information, Message = "Gateway startup begun (bootstrap mode {BootstrapMode}); liveness is available, readiness is not.")]
     public static partial void StartupBegun(ILogger logger, CatalogBootstrapMode bootstrapMode);
 
-    [LoggerMessage(EventId = 1001, Level = LogLevel.Information, Message = "Control store migrated and opened.")]
-    public static partial void ControlStoreReady(ILogger logger);
-
-    [LoggerMessage(EventId = 1002, Level = LogLevel.Information, Message = "Loaded active catalog revision {Revision}.")]
-    public static partial void ActiveRevisionLoaded(ILogger logger, long revision);
-
     [LoggerMessage(EventId = 1003, Level = LogLevel.Information, Message = "Gateway is ready with catalog revision {Revision} ({Entities} exposed entities).")]
     public static partial void Ready(ILogger logger, long revision, int entities);
 

@@ -122,6 +122,11 @@ public sealed class CatalogStartupService : BackgroundService
 
             default:
                 readiness.ReportNotReady(GatewayReadinessReasons.CatalogInvalid);
+                if (result.ErrorCodes.Contains("catalog.bootstrapFileTooLarge", StringComparer.Ordinal))
+                {
+                    GatewayLog.BootstrapFileTooLarge(logger);
+                }
+
                 GatewayLog.CandidateRejected(logger, result.ErrorCodes.Count, FirstCode(result));
                 return true;
         }

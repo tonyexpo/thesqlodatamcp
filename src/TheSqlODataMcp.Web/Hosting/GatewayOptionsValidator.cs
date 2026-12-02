@@ -151,19 +151,51 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
         try
         {
             var builder = new SqliteConnectionStringBuilder(controlStore.ConnectionString);
-            if (string.IsNullOrWhiteSpace(builder.DataSource))
+            var dataSource = builder.DataSource;
+            if (string.IsNullOrWhiteSpace(dataSource))
             {
                 errors.Add("ControlStore:ConnectionString must name a database file.");
             }
             else if (builder.Mode == SqliteOpenMode.Memory
-                || string.Equals(builder.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase))
+                || dataSource.Contains(":memory:", StringComparison.OrdinalIgnoreCase)
+                || dataSource.Contains("mode=memory", StringComparison.OrdinalIgnoreCase))
             {
                 errors.Add("ControlStore:ConnectionString must be a file-backed database; an in-memory control store cannot survive a restart.");
+            }
+            else if (dataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            {
+                // URI-form filenames can encode memory/cache modes in ways that are easy to get wrong; a
+                // plain path is the only supported control-store location.
+                errors.Add("ControlStore:ConnectionString must be a plain file path; SQLite URI-form connection strings are not supported.");
+            }
+            else if (IsExistingDirectory(dataSource))
+            {
+                errors.Add("ControlStore:ConnectionString points to a directory, not a database file.");
             }
         }
         catch (ArgumentException)
         {
             errors.Add("ControlStore:ConnectionString is not a valid SQLite connection string.");
+        }
+    }
+
+    private static bool IsExistingDirectory(string dataSource)
+    {
+        try
+        {
+            return Directory.Exists(Path.GetFullPath(dataSource));
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (PathTooLongException)
+        {
+            return false;
+        }
+        catch (NotSupportedException)
+        {
+            return false;
         }
     }
 

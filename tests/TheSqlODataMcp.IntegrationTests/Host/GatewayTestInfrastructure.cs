@@ -34,7 +34,23 @@ internal sealed class GatewayTestHost : WebApplicationFactory<Program>
         ArgumentNullException.ThrowIfNull(source);
 
         this.source = source;
-        settings = new Dictionary<string, string?>(StringComparer.Ordinal)
+        settings = CreateSettings(databasePath);
+        configure?.Invoke(settings);
+    }
+
+    public LogCapture Logs => capture;
+
+    public static GatewayTestHost Create(
+        string databasePath,
+        ITechnicalCatalogSource source,
+        Action<Dictionary<string, string?>>? configure = null) =>
+        new(databasePath, source, configure);
+
+    /// <summary>Base configuration for a test host: fake source, file-backed control store, deny defaults.</summary>
+    public static Dictionary<string, string?> CreateSettings(string databasePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        return new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["DataSource:Provider"] = "SqlServer",
             ["DataSource:ConnectionString"] = SourceSecret,
@@ -46,17 +62,7 @@ internal sealed class GatewayTestHost : WebApplicationFactory<Program>
             ["Hosting:PublicBaseUrl"] = "https://gateway.test",
             ["Admin:BootstrapToken"] = string.Empty,
         };
-
-        configure?.Invoke(settings);
     }
-
-    public LogCapture Logs => capture;
-
-    public static GatewayTestHost Create(
-        string databasePath,
-        ITechnicalCatalogSource source,
-        Action<Dictionary<string, string?>>? configure = null) =>
-        new(databasePath, source, configure);
 
     public static string CreateDatabasePath()
     {
