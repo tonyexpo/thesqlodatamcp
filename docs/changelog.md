@@ -3,6 +3,15 @@
 ## [Unreleased]
 
 ### Changed
+- GitHub Actions automatic CI disabled (2026-12-02, D-03): the owner's Actions minutes are exhausted, so
+  `.github/workflows/ci.yml` now runs only on manual `workflow_dispatch`; pushes and pull requests no longer start
+  CI or consume minutes. Local adversarial gates remain the oracle and GitHub CI runs only on owner request. PR #5
+  updated.
+- QA0 and M2 delivery (2026-11-30): independent review of `d51c117` (Phase A′ + SQL-01c) returned
+  PASS_WITH_MINORS — no P0/P1, 380 non-SQL and 3 fixture-static tests, real SQL 2/2 only when serialized
+  (QA8-01). QA8-01…05 are deferred in [qa-status.md](qa-status.md) and [backlog.md](backlog.md). The owner
+  approved the SQL-00 defaults and a local-only M2 delivery: adversarial QA every four development steps,
+  push and PR at each QA, no GitHub Actions, owner merges between checkpoints (D-02).
 - Test tiers (2026-11-18): owner-decided test tiers in the shared workflow: fast CI (build, lint, unit, smoke) on every PR and push, docs-only included;
   targeted slow tests only for the areas a step changes; full E2E/UX, performance and device suites as explicit
   milestone `Gates` in `backlog.md`. Core block and `workflow-playbook.md` updated.

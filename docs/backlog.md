@@ -24,15 +24,16 @@ TS-09 (dotted schema names) stay triaged debt unless a real database needs them.
 
 Milestones 0 (rebaseline) and 1 (catalog foundation) are done; see *Done* below.
 
-### SQL-00 — v1 support matrix · `BLOCKED` (owner decisions)
-Record the answers as one ADR ("v1 support matrix"). Recommended defaults in italics:
-1. Supported SQL Server versions for the source: *2019, 2022, 2025; CI exercises 2022.*
+### SQL-00 — v1 support matrix · `PLANNED` (decisions approved)
+Approved by the owner on 2026-11-30 with the recommended defaults; record them as one ADR ("v1 support matrix")
+in M2 preparation (S0).
+1. Supported SQL Server versions for the source: *2019, 2022, 2025; the local `sql1` instance is the test target, its version is recorded in S0.*
 2. Operating systems/artifacts: *Windows x64 and Linux x64 self-contained + Docker image.*
 3. MCP clients proven end to end: *MCP Inspector plus one real desktop client chosen by the owner.*
 4. Default exposure: *"visible unless excluded", but a non-empty `DataSource:IncludedSchemas` is required at startup
-   (no implicit `dbo`).* Blocks SQL-01a.
+   (no implicit `dbo`).* Unblocks SQL-01a.
 5. Public guide: *an administrator-written `publicGuide` overlay field is what `get_reporting_guide` returns; the catalog
-   narrative stays internal.* Blocks SQL-01d.
+   narrative stays internal.* Unblocks SQL-01d.
 
 ### Checkpoint B — discovery and exposure
 
@@ -136,6 +137,7 @@ None pending (Milestone 2 has no owner-only checks).
 | CQM v1 structural slice | Strict DTOs, published JSON Schema, structural validator (ADR 0016, accepted 2026-11-04). |
 | Phase A / A′ | SQL-A1–A4 input boundaries (request guard, linear expression validation, per-thread schemas, overlay crash safety); SQL7-01…04 fixes; SQL-A5 child-process probes; SQL-A6a bounded error lists. |
 | SQL-01c | Public catalog boundary test (`CatalogBoundaryTests`). |
+| QA0 2026-11-30 | Phase A′ + SQL-01c independently reviewed on `d51c117`: PASS_WITH_MINORS, no P0/P1; 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized. |
 
 ## Carried over
 
@@ -156,3 +158,13 @@ Open deferred findings only, under the step that must handle them first: ID · s
   and security-test a bounded registration endpoint (redirect URI, client type, rate, resource validation).
 - **SQL-15:** TS-08/09/10 · P3 · QA 2026-11-02 · `dbe98fb` · ordinal hash policy, dotted identifiers, supply-chain
   automation — triaged design debt, reopen only on real evidence.
+- **SQL-01a:** QA8-01 · P2 · QA0 2026-11-30 · `d51c117` · external-server real-SQL tests race on the fixed database;
+  serialize the two classes or isolate their database in M2 preparation (S0) before using the local SQL gate.
+- **SQL-01a:** QA8-02 · P2 · QA0 2026-11-30 · `d51c117` · `CqmJson.Serialize` ignores a configured
+  `MaxJsonDepth > 64`, so an accepted query cannot round-trip.
+- **SQL-01a:** QA8-03 · P2 · QA0 2026-11-30 · `d51c117` · raising `MaxJsonDepth` exposes quadratic path-string
+  memory/time; the default depth is safe.
+- **SQL-01a:** QA8-04 · P3 · QA0 2026-11-30 · `d51c117` · ADR 0016's lock wording is stale; the implementation uses
+  a per-thread schema.
+- **SQL-01a:** QA8-05 · P3 · QA0 2026-11-30 · `d51c117` · the SQL-01c boundary test only inspects exported/public
+  members, so an internal reference would escape it.

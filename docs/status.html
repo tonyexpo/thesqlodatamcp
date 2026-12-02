@@ -15,15 +15,15 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:9px;bord
 td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{margin-top:22px;color:var(--muted);font-size:12px}
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}}@media(max-width:520px){.grid{grid-template-columns:1fr}.card,section{padding:15px}th,td{padding:7px 5px}}
 </style></head><body><main>
-<header><div class="topline"><div><div class="eyebrow">Read-only data gateway · updated 2026-11-17</div><h1>thesqlodatamcp</h1>
-<p class="muted">CQM / SQL Server today · MCP, OData, JSON and OAuth planned · Milestone 2</p></div><span class="badge">WAITING FOR OWNER · SQL-00 DECISIONS</span></div>
+<header><div class="topline"><div><div class="eyebrow">Read-only data gateway · updated 2026-12-02</div><h1>thesqlodatamcp</h1>
+<p class="muted">CQM / SQL Server today · MCP, OData, JSON and OAuth planned · Milestone 2</p></div><span class="badge">QA0 PASS · M2 PREPARATION</span></div>
 <p><a href="status.md">status.md</a> · <a href="backlog.md">Backlog</a> · <a href="AI_DATA_GATEWAY_HANDOFF.md">Handoff</a> · <a href="architecture.md">Architecture</a> · <a href="decisions.md">Decisions</a> · <a href="qa-status.md">QA status</a> · <a href="changelog.md">Changelog</a></p></header>
 
 <div class="grid">
-<div class="card"><h2>Last work</h2><div class="metric warn">Phase A′ + SQL-01c</div><span class="muted">On <code>main</code>, independent QA not run yet</span></div>
-<div class="card"><h2>Tests</h2><div class="metric ok">379</div><span class="muted">Non-SQL tests pass locally; real SQL tests in CI</span></div>
-<div class="card"><h2>CI on main</h2><div class="metric ok">SUCCESS</div><span class="muted"><a href="https://github.com/tonyexpo/thesqlodatamcp/actions/runs/42631654978">Run 42631654978</a> on <code>4df04ac</code></span></div>
-<div class="card"><h2>Findings</h2><div class="metric ok">0 regressions</div><span class="muted">3 P1 planned gates, 4 P2, 3 P3</span></div>
+<div class="card"><h2>Last work</h2><div class="metric warn">QA0 PASS_WITH_MINORS</div><span class="muted">Phase A′ + SQL-01c reviewed on <code>d51c117</code></span></div>
+<div class="card"><h2>Tests</h2><div class="metric ok">380</div><span class="muted">Non-SQL tests; real SQL 2/2 serialized</span></div>
+<div class="card"><h2>Verification</h2><div class="metric ok">LOCAL GATES</div><span class="muted">GitHub Actions manual only (D-03)</span></div>
+<div class="card"><h2>Findings</h2><div class="metric ok">No P0/P1</div><span class="muted">3 P2 + 2 P3 from QA0, plus planned gates</span></div>
 </div>
 
 <div class="split">
@@ -36,19 +36,21 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 <tr><td>6</td><td>SQL-15–17 hardening, release</td><td>PLANNED</td></tr>
 </tbody></table></div></section>
 <section><h2>Your queue</h2><table><tbody>
-<tr><td>SQL-00</td><td>Five v1 support-matrix decisions (defaults proposed in the backlog)</td></tr>
-<tr><td>Next range</td><td>Authorize e.g. QA of Phase A′ + SQL-01b, then 01a/01d after SQL-00</td></tr>
+<tr><td>SQL-00</td><td>Decided 2026-11-30; support-matrix ADR recorded in S0</td></tr>
+<tr><td>Next range</td><td>Merge the QA0 PR, then S0–S4: Checkpoint B, then Checkpoint C</td></tr>
 <tr><td>UAT</td><td>None pending</td></tr>
 </tbody></table></section>
 </div>
 
-<section><h2>Open findings (planned gates)</h2><div class="scroll" tabindex="0" role="region" aria-label="Open findings"><table><thead><tr><th>ID</th><th>Severity</th><th>Target</th><th>Summary</th></tr></thead><tbody>
+<section><h2>Open findings</h2><div class="scroll" tabindex="0" role="region" aria-label="Open findings"><table><thead><tr><th>ID</th><th>Severity</th><th>Target</th><th>Summary</th></tr></thead><tbody>
 <tr><td>TS-02</td><td>P1</td><td>SQL-01a</td><td>SQL-side schema/object filters, startup validation</td></tr>
 <tr><td>TS-06</td><td>P1</td><td>SQL-07</td><td>Proxy trust, empty admin token, MCP Origin</td></tr>
 <tr><td>TS-01 wiring</td><td>P1</td><td>SQL-08/12/13</td><td><code>CatalogReadView</code> behind every public surface</td></tr>
 <tr><td>TS-05</td><td>P2</td><td>SQL-01b</td><td>Unusual metadata diagnostics</td></tr>
 <tr><td>REL-NAME, ADR-0014-LIM, DCR</td><td>P2</td><td>SQL-04/07/10</td><td>Design risks from ADRs 0011, 0014, 0003</td></tr>
 <tr><td>TS-08/09/10</td><td>P3</td><td>SQL-15</td><td>Triaged design debt</td></tr>
+<tr><td>QA8-01</td><td>P2</td><td>S0/SQL-01a</td><td>Real-SQL tests race on the fixed test database</td></tr>
+<tr><td>QA8-02…05</td><td>P2/P3</td><td>SQL-01a</td><td>Serialize depth, deep-literal cost, ADR wording, boundary-test scope</td></tr>
 </tbody></table></div></section>
 <footer>Owner view of <a href="status.md">status.md</a>, which is the source of truth. History: <a href="changelog.md">changelog.md</a>.</footer>
 </main></body></html>

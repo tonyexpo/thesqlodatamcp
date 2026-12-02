@@ -9,6 +9,8 @@ supersedes the old one and a new row here. The product baseline remains [the han
 | ID | Date | Decision | Consequence |
 | --- | --- | --- | --- |
 | D-01 | 2026-11-17 | Development workflow aligned across owner repositories (`AGENTS.md` core): design with the owner, delegated step/range development, per-step adversarial QA sub-agent with the same model, P0–P3 severity, delivery as a PR per range, UAT at milestone end. | Replaces the technical-lead skill, the fixed dev-senior sub-agent, `development-state.md`, dated QA reports and work queues (all in Git history). |
+| D-02 | 2026-11-30 | Milestone 2 delivery for this project: SQL-00 defaults approved; local gates are the oracle (no GitHub Actions); one adversarial QA round every four development steps; push and PR at each QA; the owner merges between checkpoints. | M2 runs in two blocks (S1–S4, S5–S8) with QA0/Q1/Q2; `AGENTS.md` repository specifics updated; evidence and counts stay in `status.md`/`qa-status.md`. |
+| D-03 | 2026-12-02 | GitHub Actions automatic CI is disabled for this repository: `.github/workflows/ci.yml` runs only on manual `workflow_dispatch`. The owner's Actions minutes are exhausted; local adversarial gates remain the oracle and GitHub CI runs only on owner request. | Pushes and pull requests no longer start CI or consume minutes; PRs are reviewed and merged on local evidence; the owner triggers the workflow manually when needed. |
 
 ## Architecture decisions
 
@@ -33,4 +35,5 @@ supersedes the old one and a new row here. The product baseline remains [the han
 
 ## Pending owner decisions
 
-SQL-00 v1 support matrix (five items with recommended defaults): see [backlog.md](backlog.md#sql-00--v1-support-matrix--blocked-owner-decisions).
+None for Milestone 2. The SQL-00 v1 support matrix was approved on 2026-11-30 with the recommended defaults; its
+ADR is recorded in M2 preparation (S0). See [backlog.md](backlog.md).
