@@ -194,7 +194,7 @@ public sealed class CatalogRevisionStoreTests
         var secondId = await store.SaveAsync(catalog, revision, timeout.Token);
         await store.ActivateAsync(firstId, CreatedAt.AddMinutes(1), timeout.Token);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        var exception = await Assert.ThrowsAsync<CatalogActivationRejectedException>(
             () => store.ActivateAsync(secondId, CreatedAt, timeout.Token));
 
         Assert.Contains("monotonically", exception.Message, StringComparison.Ordinal);

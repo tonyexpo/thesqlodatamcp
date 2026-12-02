@@ -7,24 +7,24 @@ Current state only; history is in [changelog.md](changelog.md).
 
 | Item | Value |
 | --- | --- |
-| Milestone | 2 — CQM and SQL Server query engine |
-| Last implemented work | S5–S8: SQL-03…06 normalization/typing, planning, compilation and execution on `dev/m2-05-08` |
-| Pending QA | None — Q2/Q2b/Q2c closed; Q2c PASS_WITH_MINORS on `352f0e5` |
-| Next steps | Open PR-B for the owner merge; M3 only after that |
-| Owner decision needed | None — SQL-00 defaults recorded in ADR 0017 |
-| Authorized work | M2 complete; M3 not authorized until PR-B merges |
-| `main` on GitHub | `c877cb5` — PR-A merge |
-| Open PRs | PR-B (S5–S8), to be opened now |
+| Milestone | 3 — Host and JSON API |
+| Last implemented work | SQL-07: host lifecycle, SQLite migration, bootstrap/readiness, TS-06 trust boundary on `dev/m3-07` |
+| Pending QA | None — Q3 FAIL closed by Q3b PASS_WITH_MINORS on `91d628e` |
+| Next steps | PR-C for the owner merge; SQL-08 only after that and an explicit authorization |
+| Owner decision needed | None |
+| Authorized work | SQL-07 complete; SQL-08+ not authorized |
+| `main` on GitHub | `a91ebfe` — PR-B (M2) merge |
+| Open PRs | PR-C (SQL-07), to be opened |
 
 ## Gates (last verified)
 
 | Gate | Result | SHA |
 | --- | --- | --- |
-| Build | warning-free, 0 errors (local, candidate) | `352f0e5` |
-| Non-SQL tests | 433 pass (Core 275, Persistence 37, SqlServer 115, Integration 5, Protocol 1) | `352f0e5` |
-| Formatter, Markdown links | pass | `352f0e5` |
-| Fixture-static | 3 pass | `352f0e5` |
-| Real SQL Server (`sql1`, SQL Server 2025) | 6 pass, serialized collection | `352f0e5` |
+| Build | warning-free, 0 errors | `91d628e` |
+| Non-SQL tests | 478 pass (Core 275, Persistence 37, SqlServer 115, Integration 50, Protocol 1); 10 consecutive full runs and 20 configuration-suite runs in Q3b | `91d628e` |
+| Formatter, Markdown links | pass | `91d628e` |
+| Fixture-static | 3 pass | `91d628e` |
+| Real SQL Server (`sql1`, SQL Server 2025) | 7 pass, serialized collection | `91d628e` |
 | GitHub Actions | manual-only (D-03); local gates are the oracle | — |
 
 ## Steps
@@ -32,29 +32,30 @@ Current state only; history is in [changelog.md](changelog.md).
 | Step | State |
 | --- | --- |
 | Milestones 0 and 1 | DONE |
-| CQM v1 structural slice (ADR 0016), Phase A (SQL-A1…A4) | DONE (independent QA 2026-11-04 and 2026-11-09) |
-| Phase A′ (SQL7-01…04, SQL-A5, SQL-A6a), SQL-01c | DONE (QA0 `d51c117`, PASS_WITH_MINORS) |
-| SQL-00 v1 support matrix | DONE (ADR 0017) |
-| SQL-01a, SQL-01b | DONE (S1) |
-| SQL-01d | DONE (S2, Checkpoint B) |
-| SQL-02a…02d | DONE (S3–S4, Checkpoint C) |
+| CQM v1 structural slice (ADR 0016), Phase A, Phase A′ | DONE (QA0 PASS_WITH_MINORS) |
+| SQL-00 v1 support matrix, SQL-01a/01b/01d/02a–02d | DONE (S1–S4) |
 | SQL-03…06 (query engine) | DONE (S5–S8, Q2c PASS_WITH_MINORS) |
-| SQL-07…17 (host, OAuth, adapters, release) | PLANNED — no host code before checkpoint C |
+| SQL-07 (host and lifecycle) | DONE (Q3b PASS_WITH_MINORS, ADR 0021) |
+| SQL-08 (JSON/HTTP slice) | PLANNED — not authorized |
+| SQL-09…17 (OAuth, backoffice, adapters, release) | PLANNED |
 
 ## Open findings
 
 | ID | Severity | Target | Summary |
 | --- | --- | --- | --- |
-| TS-06 | P1 | SQL-07 | Proxy trust list, empty admin token denial, MCP Origin policy. |
 | TS-01 wiring | P1 | SQL-08/12/13 | Wire `CatalogReadView` into every public surface. |
-| REL-NAME, ADR-0014-LIM, DCR | P2 | SQL-04, SQL-07, SQL-10 | Design risks recorded in ADRs 0011, 0014, 0003. |
-| TS-08/09/10 | P3 | SQL-15 | Triaged design/automation debt. |
-| QA8-03 | P2 | SQL-07 | A host-configured `MaxJsonDepth` above the default exposes quadratic path strings; bound it at the host boundary. |
-| QA8-04 | P3 | SQL-15 | ADR 0016's lock wording is stale; correct it during hardening. |
-| Q2c-03 | P3 | SQL-15 | DISTINCT with an explicit order key on a non-selected column fails generically at SQL; return a stable `cqm.*` error. |
+| Q3-05 | P2 | SQL-08 | `Query:MaxAggregates` is validated but the CQM has no aggregate cap yet; enforce before queries are exposed. |
+| REL-NAME, ADR-0014-LIM, DCR | P2 | SQL-04, SQL-11, SQL-10 | Relationship-name rule; revision retention; bounded DCR. The host is now the single bootstrap caller. |
+| Q3-03 | P2 | SQL-11 | Permanent source errors (login/permission) retry as `source-unavailable`; classify and surface them with the source health test. |
+| Q3-06 | P3 | SQL-13 | `McpOriginPolicy` is implemented and tested; wire it into the MCP endpoint. |
+| Q3-07, Q3-13 | P3 | SQL-16 | Unknown top-level configuration sections; operator-facing startup error instead of an unhandled options exception. |
+| Q3-09 | P3 | SQL-09 | Restrict SQLite control-store file permissions before keys arrive. |
+| Q3-10 | P3 | SQL-11 | A corrupt stored revision fails safely but is not rebuilt automatically; recover through the admin refresh. |
+| TS-08/09/10, QA8-04, Q2c-03 | P3 | SQL-15 | Triaged design/automation and engine-error debt. |
 
-The remaining TS-* rows are planned gates for future steps. QA8-01/02/05, Q1-01…06 and Q2-01…14/Q2b/Q2c
-are closed except Q2c-03; details in [qa-status.md](qa-status.md).
+TS-06 is FIXED in SQL-07 (forwarded-header allow-list, `PublicBaseUrl`/TLS, empty admin token, MCP origin
+policy); QA8-03 is fixed because the host does not expose a configurable CQM depth. Details in
+[qa-status.md](qa-status.md).
 
 ## Pending UAT (owner)
 
@@ -62,10 +63,8 @@ None.
 
 ## Known limits
 
-- Milestone 2 is incomplete: no resolver, compiler, executor, host, OAuth or protocol adapters yet.
-- The published CQM schema is a client contract; the server verdict is authoritative (some evaluators accept
-  out-of-range `int64` literals that the server rejects).
-- The local real-SQL gate serializes the two integration classes (QA8-01 fixed); GitHub Actions is manual-only.
-- The CQM is executable at library level; the HTTP host, OAuth, backoffice, OData and MCP adapters remain M3+.
+- The host serves only `/health/live` and `/health/ready`; there is no authenticated data surface yet.
+- Readiness reflects the last startup attempt; continuous source probing and admin-triggered refresh are SQL-11.
+- The CQM is executable at library level; only SQL-08+ exposes it over HTTP or MCP.
 - `page` bounds returned rows, not source scan cost; timeouts and database-side budgets still apply.
-- Q2c-03 (DISTINCT with a non-selected explicit order key) is deferred to SQL-15; all other QA findings are closed.
+- V1 is single-instance because of SQLite; the host is the only bootstrap caller.

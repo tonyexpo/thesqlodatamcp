@@ -25,6 +25,16 @@
   dated QA reports and queues (kept in Git history); retired `main-qa` (tag `archive/main-qa-2026-11-09`).
 
 ### Added
+- SQL-07 (2026-12-02): runnable ASP.NET Core host with startup-only validation of all nine configuration sections,
+  SQLite control-store migration, last-active-revision loading, optional overlay import, source introspection,
+  atomic activation through `CatalogBootstrapCoordinator`, exposed-catalog publication and anonymous
+  `GET /health/live` / `GET /health/ready`. Readiness is false while starting, retries transient source/control-store
+  failures, preserves the last valid revision on invalid bootstrap or clock rollback, and never hot-loops on invalid
+  configuration. TS-06 is closed: forwarded headers are default-deny with an explicit proxy/network list,
+  `PublicBaseUrl`/TLS are validated, an empty admin token disables the administrator surface, and `McpOriginPolicy`
+  is default-deny (endpoint wiring in SQL-13). ADR 0021 records the lifecycle, the trust boundary and the deferrals.
+  Local gates: 478 non-SQL (10 consecutive runs), 3 fixture-static, 7/7 real SQL on `sql1`; Q3 FAIL (2 P1),
+  Q3b PASS_WITH_MINORS on `91d628e`.
 - S5–S8 (2026-12-02): CQM normalization and type inference (`CqmNormalizer`, `CqmTypeChecker`, capabilities);
   analytical/join planning (`CqmQueryPlanner`); one-SELECT SQL Server compiler with typed parameters, escaped catalog
   identifiers, controlled total count and portable `dateTrunc`; ADO.NET executor with read-only queries, cancellation,
@@ -138,11 +148,11 @@
 - Removed the obsolete PoC agent-handoff and QA documents from `main` to keep the active documentation focused on the clean implementation. Their history remains available in Git.
 
 ### Known limitations
-- There is no runnable gateway quick start yet; the repository currently contains the verified solution baseline, research evidence, deterministic SQL Server fixture, Milestone 1's complete catalog foundation, and the Milestone 2 CQM v1 contract.
+- The host is runnable and exposes anonymous liveness/readiness only; there is no data surface, no OAuth and no quick start for a complete deployment yet.
 - Milestone 1 (catalog foundation) is complete: introspection, semantic overlay import/validation, merge, revision lifecycle, SQLite persistence, atomic activation/rollback/bootstrap modes, JSON deserialization, and the in-memory search index are all implemented and accepted with real CI evidence, including one end-to-end test composing the full pipeline against real SQL Server and a real SQLite control store.
-- The CQM v1 contract is structural only: it is not executable yet. Catalog resolution, type inference, expression normalization, join resolution, SQL compilation/execution, result envelopes, and operational limits remain later Milestone 2 work.
-- None of this is wired into an actual ASP.NET Core host yet — `TheSqlODataMcp.Web`'s `Program.cs` does no real startup work. Host lifecycle wiring is Milestone 3 scope.
-- CQM compilation/execution, JSON, OData, MCP, OAuth, administration, packaging, and end-to-end product paths remain pending milestones.
+- The CQM v1 contract is executable at library level: binding, type inference, normalization, planning, one-SELECT compilation, execution and the compact envelope are implemented and tested; no protocol adapter exposes them yet.
+- The ASP.NET Core host runs the startup lifecycle (SQLite migration, catalog bootstrap/activation, readiness); request-time catalog/query endpoints arrive with SQL-08 and authentication with SQL-09/10.
+- JSON, OData, MCP, OAuth, administration, packaging, and end-to-end product paths remain pending milestones.
 
 ## [v0.6.0 - MCP Server Hosting Attempt]
 

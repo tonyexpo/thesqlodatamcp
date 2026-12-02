@@ -36,6 +36,7 @@ supersedes the old one and a new row here. The product baseline remains [the han
 | [ADR 0018](decisions/0018-catalog-exposure-diagnostics-public-guide.md) | 2026-12-02 | Catalog exposure options, named diagnostics, and the public guide | Accepted (2026-12-02) |
 | [ADR 0019](decisions/0019-cqm-binding-snapshot-and-limits.md) | 2026-12-02 | CQM binding, snapshot isolation, and query limits | Accepted (2026-12-02) |
 | [ADR 0020](decisions/0020-cqm-execution-engine.md) | 2026-12-02 | CQM normalization, planning, compilation, and execution | Accepted (2026-12-02) |
+| [ADR 0021](decisions/0021-gateway-host-lifecycle.md) | 2026-12-02 | Gateway host lifecycle, readiness, configuration validation, and trust boundary | Accepted (2026-12-02) |
 
 ## Pending owner decisions
 

@@ -107,7 +107,7 @@ public sealed class CatalogBootstrapCoordinatorTests
         var catalog = CreateCatalog("sales");
         var first = await coordinator.RunAsync(CatalogBootstrapMode.AlwaysImport, catalog, overlay: null, CreatedAt.AddMinutes(1), timeout.Token);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<CatalogActivationRejectedException>(
             () => coordinator.RunAsync(CatalogBootstrapMode.AlwaysImport, catalog, overlay: null, CreatedAt, timeout.Token));
 
         var active = await new CatalogRevisionStore(fixture.DbContext).GetActiveAsync(timeout.Token);

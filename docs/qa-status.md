@@ -15,22 +15,23 @@ earlier dated reports are in Git history.
 | S0–S4 (SQL-00, SQL-01a/01b/01d/02a–02d) | `c8ca871` | **PASS_WITH_MINORS** | Q1 2026-12-02: 408 non-SQL, 3 fixture-static, 4/4 real SQL; Q1-01…06 recorded and fixed in `a52b932`. |
 | Q1 fixes | `9e92ca8` | **PASS_WITH_MINORS** | Q1b 2026-12-02: 411 non-SQL, 64 probe assertions, 4/4 real SQL; all six fixes confirmed; Q1b-01/02 (P3 docs/test) closed after the round. |
 | S5–S8 (SQL-03…06) | `352f0e5` | **PASS_WITH_MINORS** | Q2 FAIL on `02d21ca` (2 P1 + 8 P2/P3), Q2b FAIL (DISTINCT 145), Q2c PASS_WITH_MINORS: 433 non-SQL, 3 fixture-static, 6/6 real SQL; Q2c-03 deferred. |
+| SQL-07 (host and lifecycle) | `91d628e` | **PASS_WITH_MINORS** | Q3 FAIL on `bace3d4` (2 P1: URI-form in-memory control store accepted; flaky configuration-test gate), both fixed in `91d628e`; Q3b PASS_WITH_MINORS: 478 non-SQL (10 consecutive full runs), 3 fixture-static, 7/7 real SQL; Q3c delta PASS_WITH_MINORS (two P3 docs notes fixed); Q3-03/05/06/07/09/10/13 and Q3b-06 deferred. |
 
 ## Open and deferred findings
 
 | ID | Severity | Origin / SHA | Description | Target step | State |
 | --- | --- | --- | --- | --- | --- |
 | TS-02 | P1 | QA 2026-11-02 / `dbe98fb` | `IncludedSchemas`/`ExcludedObjects` SQL-side options, cross-boundary FK behaviour and startup validation. | — | FIXED in S1 |
-| TS-06 | P1 | QA 2026-11-02 / `dbe98fb` | Proxy trust list, empty-admin-token denial, MCP Origin policy, startup validation. | SQL-07 | OPEN (planned gate) |
+| TS-06 | P1 | QA 2026-11-02 / `dbe98fb` | Proxy trust list, empty-admin-token denial, MCP Origin policy, startup validation. | SQL-07 | FIXED in SQL-07 (policy/service tested; endpoint enforcement SQL-13) |
 | TS-01 wiring | P1 | QA 2026-11-02 / `dbe98fb` | `CatalogReadView` must back every public catalog/query surface. | SQL-08/12/13 | OPEN (boundary enforced by SQL-01c) |
 | TS-05 | P2 | QA 2026-11-02 / `dbe98fb` | Unusual metadata diagnostics and named warnings. | — | FIXED in S1 |
 | REL-NAME | P2 | ADR 0011 audit 2026-08-22 | Overlay vs FK relationship name collision needs a rule. | SQL-04 | DEFERRED |
-| ADR-0014-LIM | P2 | ADR 0014 | Unbounded active-revision materialization; single-caller bootstrap. | SQL-07 | DEFERRED |
+| ADR-0014-LIM | P2 | ADR 0014 | Unbounded active-revision materialization; single-caller bootstrap. | SQL-11 | PARTIAL in SQL-07 (single caller enforced by the host); retention deferred |
 | DCR | P2 | ADR 0003 spike | No RFC 7591 registration in OpenIddict; needs a bounded, tested endpoint. | SQL-10 | DEFERRED |
 | TS-08/09/10 | P3 | QA 2026-11-02 / `dbe98fb` | Ordinal hash policy, dotted identifiers, supply-chain automation. | SQL-15 | DEFERRED |
 | QA8-01 | P2 | QA0 2026-11-30 / `d51c117` | External-server mode ran the two real-SQL test classes in parallel against the fixed test database. | — | FIXED in S0 (non-parallel collection) |
 | QA8-02 | P2 | QA0 2026-11-30 / `d51c117` | `CqmJson.Serialize` kept the 64-level writer, so a query accepted with `MaxJsonDepth > 64` could not round-trip. | — | FIXED in S4 (`Serialize(query, limits)` overload and regression test) |
-| QA8-03 | P2 | QA0 2026-11-30 / `d51c117` | Raising `MaxJsonDepth` exposes quadratic path-string memory/time; a sub-1 MiB deep document can exhaust memory. The default depth is safe. | SQL-07 | DEFERRED — only a host-configured depth above the default triggers it |
+| QA8-03 | P2 | QA0 2026-11-30 / `d51c117` | Raising `MaxJsonDepth` exposes quadratic path-string memory/time; a sub-1 MiB deep document can exhaust memory. The default depth is safe. | — | FIXED in SQL-07: the host exposes no depth setting and rejects unknown `Query:*` keys |
 | QA8-04 | P3 | QA0 2026-11-30 / `d51c117` | ADR 0016 says CQM schema evaluation is serialized with a lock; the implementation uses a per-thread schema. Behaviour is safe; the wording is stale. | SQL-15 | DEFERRED — documentation hardening |
 | QA8-05 | P3 | QA0 2026-11-30 / `d51c117` | `CatalogBoundaryTests` inspected only exported/public members. | — | FIXED in S4 (internal members now inspected) |
 | Q1-01 | P2 | Q1 2026-12-02 / `c8ca871` | FK-exclusion warnings repeated hidden target names into the persisted technical-catalog JSON, contradicting ADR 0017 item 4. | — | FIXED in `a52b932` (masked message + serializer assertion) |
@@ -58,4 +59,23 @@ earlier dated reports are in Git history.
 | Q2b-02 | P3 | Q2b 2026-12-02 / `1ff34ff` | A single oversized value returned an empty page with the same `nextOffset`. | — | FIXED in `352f0e5` (`execution.resultTooLarge`) |
 | Q2b-03 | P3 | Q2b 2026-12-02 / `1ff34ff` | `docs/cqm.md` still described the implemented engine as future work. | — | FIXED in `352f0e5` and Q2c doc pass |
 | Q2c-03 | P3 | Q2c 2026-12-02 / `352f0e5` | DISTINCT with explicit ordering on a non-selected column fails at SQL with a generic error. | SQL-15 | DEFERRED — return a stable `cqm.*` error in hardening |
+| Q3-01 | P1 | Q3 2026-12-02 / `bace3d4` | URI-form in-memory SQLite DSNs bypassed the control-store durability check and the host reported ready with non-durable state. | — | FIXED in `91d628e` (memory/URI forms and directory paths rejected) |
+| Q3-02 | P1 | Q3 2026-12-02 / `bace3d4` | `GatewayConfigurationTests` was flaky; `WebApplicationFactory` masked the validation error with `ObjectDisposedException`. | — | FIXED in `91d628e` (direct host pipeline; 10 full + 20 configuration runs clean) |
+| Q3-03 | P2 | Q3 2026-12-02 / `bace3d4` | All source failures (including permanent login/permission errors) are classified as transient and retried indefinitely. | SQL-11 | DEFERRED — source health/classification belongs to the backoffice source test |
+| Q3-04 | P2 | Q3 2026-12-02 / `bace3d4` | A control-store path that is a directory was accepted and retried as unavailable. | — | FIXED in `91d628e` |
+| Q3-05 | P2 | Q3 2026-12-02 / `bace3d4` | `Query:MaxAggregates` is validated but never mapped into `CqmQueryLimits`. | SQL-08 | DEFERRED — enforce before queries are exposed |
+| Q3-06 | P3 | Q3 2026-12-02 / `bace3d4` | `McpOriginPolicy` is registered but not attached to an endpoint (none exists yet). | SQL-13 | DEFERRED — wire at the MCP endpoint |
+| Q3-07 | P3 | Q3 2026-12-02 / `bace3d4` | Unknown top-level configuration sections are ignored; all nine known sections reject unknown keys. | SQL-16 | DEFERRED — deployment hardening |
+| Q3-08 | P3 | Q3 2026-12-02 / `bace3d4` | `BootstrapFileTooLarge` and two other log events had no call site. | — | FIXED in `91d628e` (unused events removed; file-too-large emitted) |
+| Q3-09 | P3 | Q3 2026-12-02 / `bace3d4` | The SQLite control store is created with `0644` permissions. | SQL-09 | DEFERRED — restrict before keys are stored |
+| Q3-10 | P3 | Q3 2026-12-02 / `bace3d4` | A corrupt stored revision fails safely but `ImportIfChanged` never rebuilds it. | SQL-11 | DEFERRED — admin recovery/refresh |
+| Q3-11 | P3 | Q3 2026-12-02 / `bace3d4` | The spoofed-forwarding test asserted only the static base URL. | — | FIXED in `91d628e` (also asserts `ForwardedHeaders.None`) |
+| Q3-12 | P3 | Q3 2026-12-02 / `bace3d4` | Overlay import runs after introspection, contrary to the handoff's step order. | — | DOCUMENTED in ADR 0021 (validation needs the physical catalog) |
+| Q3-13 | P3 | Q3 2026-12-02 / `bace3d4` | Configuration failure aborts with an unhandled exception instead of a clean operator message. | SQL-16 | DEFERRED — packaging/UX hardening |
+| Q3b-01 | P3 | Q3b 2026-12-02 / `91d628e` | Placeholder-token guard was unreachable behind the length rule. | — | FIXED (placeholder rule evaluated first) |
+| Q3b-02 | P3 | Q3b 2026-12-02 / `91d628e` | Architecture listed overlay import before introspection. | — | FIXED |
+| Q3b-03 | P3 | Q3b 2026-12-02 / `91d628e` | The empty-schema test exercised an empty entry, not an empty list. | — | FIXED (direct validator test) |
+| Q3b-04 | P3 | Q3b 2026-12-02 / `91d628e` | The startup probe built the app outside its try/finally. | — | FIXED |
+| Q3b-05 | P3 | Q3b 2026-12-02 / `91d628e` | Substring `:memory:` detection could reject a legitimate path. | — | FIXED (exact/URI-mode checks) |
+| Q3b-06 | P3 | Q3b 2026-12-02 / `91d628e` | A control-store path with a missing parent directory retries indefinitely. | — | DOCUMENTED as a deliberate trade-off in ADR 0021 |
 | Q1b-02 | P3 | Q1b 2026-12-02 / `9e92ca8` | The named projection error had no automated regression assertion. | — | FIXED (unit test asserts the entity name) |

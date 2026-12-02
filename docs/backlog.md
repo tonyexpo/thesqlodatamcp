@@ -140,25 +140,33 @@ None pending (Milestone 2 has no owner-only checks).
 | QA0 2026-11-30 | Phase A′ + SQL-01c independently reviewed on `d51c117`: PASS_WITH_MINORS, no P0/P1; 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized. |
 | S0–S4 2026-12-02 | SQL-00 support-matrix ADR; SQL-01a/01b exposure filters and diagnostics; SQL-01d public guide; SQL-02a–02d snapshot binding and limits. Local gates: 412 non-SQL, 3 fixture-static, 4/4 real SQL; QA8-01/02/05 and Q1-01…06 closed. Q1 verdict PASS_WITH_MINORS. |
 | S5–S8 2026-12-02 | SQL-03 normalization/typing/capabilities; SQL-04 analytical shape and explicit joins; SQL-05 parameterized SQL compiler; SQL-06 execution, limits and compact envelope. Local gates: 433 non-SQL, 3 fixture-static, 6/6 real SQL; Q2 FAIL, Q2b FAIL, Q2c PASS_WITH_MINORS on `352f0e5`. |
+| SQL-07 2026-12-02 | Runnable ASP.NET host: validated configuration, SQLite migration, last-active bootstrap, overlay import, introspection, atomic activation, exposed catalog, live/ready endpoints and the TS-06 trust boundary. Local gates: 478 non-SQL (10 consecutive runs), 3 fixture-static, 7/7 real SQL; Q3 FAIL, Q3b PASS_WITH_MINORS on `91d628e` (ADR 0021). |
 
 ## Carried over
 
 Open deferred findings only, under the step that must handle them first: ID · severity · origin · SHA · description.
 
-- **SQL-07:** TS-06 · P1 · QA 2026-11-02 · `dbe98fb` · proxy trust list, empty admin token denial, MCP Origin policy and
-  startup validation before host/OAuth/admin acceptance.
 - **SQL-08/12/13:** TS-01 wiring · P1 · QA 2026-11-02 · `dbe98fb` · wire `CatalogReadView` into every public catalog and
   query surface (boundary already enforced by SQL-01c).
 - **SQL-04:** REL-NAME · P2 · ADR 0011 audit 2026-08-22 · — · an overlay relationship may share its `Name` with an
   FK-discovered one (dedup by name + provenance); named-relationship join resolution needs an explicit rule first.
-- **SQL-07:** ADR-0014-LIM · P2 · ADR 0014 · — · `GetActiveAsync` materializes every activated revision's JSON with no
-  retention; `CatalogBootstrapCoordinator.RunAsync` assumes a single caller. Revisit before wiring into the host.
+- **SQL-11:** ADR-0014-LIM · P2 · ADR 0014 · — · `GetActiveAsync` still carries every activated revision with no
+  retention; the host is now the single bootstrap caller. Add retention/pruning with the recovery/refresh surface.
 - **SQL-10:** DCR · P2 · ADR 0003 spike · — · OpenIddict does not implement RFC 7591 dynamic client registration: design
   and security-test a bounded registration endpoint (redirect URI, client type, rate, resource validation).
 - **SQL-15:** TS-08/09/10 · P3 · QA 2026-11-02 · `dbe98fb` · ordinal hash policy, dotted identifiers, supply-chain
   automation — triaged design debt, reopen only on real evidence.
-- **SQL-07:** QA8-03 · P2 · QA0 2026-11-30 · `d51c117` · raising `MaxJsonDepth` exposes quadratic path-string
-  memory/time; the default is safe, so bound the configured depth at the host boundary.
+- **SQL-08:** Q3-05 · P2 · Q3 2026-12-02 · `bace3d4` · `Query:MaxAggregates` is validated but not mapped into
+  `CqmQueryLimits`; enforce the aggregate cap before queries become reachable.
+- **SQL-09:** Q3-09 · P3 · Q3 2026-12-02 · `bace3d4` · restrict the SQLite control-store file permissions before
+  OAuth keys and approval-token hashes are stored.
+- **SQL-11:** Q3-03 · P2 · Q3 2026-12-02 · `bace3d4` · classify permanent source errors (login/permission) apart
+  from transient connectivity so readiness reports an actionable reason instead of retrying forever.
+- **SQL-11:** Q3-10 · P3 · Q3 2026-12-02 · `bace3d4` · a corrupt stored revision fails safely but is not rebuilt
+  automatically; recover it through the admin refresh/recovery path.
+- **SQL-13:** Q3-06 · P3 · Q3 2026-12-02 · `bace3d4` · wire the tested `McpOriginPolicy` into the MCP endpoint.
+- **SQL-16:** Q3-07, Q3-13 · P3 · Q3 2026-12-02 · `bace3d4` · reject unknown top-level configuration sections and
+  replace the unhandled options exception with a clean operator-facing startup error.
 - **SQL-15:** QA8-04 · P3 · QA0 2026-11-30 · `d51c117` · ADR 0016's lock wording is stale; the implementation uses
   a per-thread schema. Correct during hardening.
 - **SQL-15:** Q2c-03 · P3 · Q2c 2026-12-02 · `352f0e5` · DISTINCT with an explicit order key on a non-selected column
