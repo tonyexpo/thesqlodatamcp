@@ -10,6 +10,9 @@ namespace TheSqlODataMcp.IntegrationTests;
 internal sealed class SqlServerReportingCatalogFixture : IAsyncDisposable
 {
     internal const string DatabaseName = "TheSqlODataMcp_TestCatalog";
+
+    internal static IReadOnlyList<string> AllSchemas { get; } =
+        ["crm", "sales", "inventory", "reporting", "operations", "archive", "unsupported"];
     private const string ConnectionStringEnvironmentVariable = "THESQLODATAMCP_TEST_SQLSERVER_CONNECTION_STRING";
     private const string SqlServerImage = "mcr.microsoft.com/mssql/server:2022-CU25-ubuntu-22.04";
     private readonly string masterConnectionString;

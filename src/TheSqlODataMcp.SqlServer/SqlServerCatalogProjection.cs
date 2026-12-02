@@ -21,7 +21,11 @@ internal sealed record SqlServerCatalogColumnMetadata(
     int Precision,
     int Scale,
     string? ObjectDescription,
-    string? ColumnDescription);
+    string? ColumnDescription,
+    bool IsNode,
+    bool IsEdge,
+    bool IsMemoryOptimized,
+    bool IsExternal);
 
 internal sealed record SqlServerCatalogKeyOrIndexMetadata(
     int ObjectId,
@@ -54,34 +58,127 @@ internal static class SqlServerCatalogProjection
         keyAndIndexRows ??= Array.Empty<SqlServerCatalogKeyOrIndexMetadata>();
         foreignKeyRows ??= Array.Empty<SqlServerCatalogForeignKeyMetadata>();
 
-        var objectRows = rows
+        var warnings = new List<CatalogWarning>();
+        var allObjectRows = rows
             .Select(ValidateRow)
             .GroupBy(static row => row.ObjectId)
             .ToDictionary(static group => group.Key);
+
+        var objectRows = new Dictionary<int, IReadOnlyList<SqlServerCatalogColumnMetadata>>();
+        foreach (var (objectId, group) in allObjectRows)
+        {
+            var objectRowsList = group.ToArray();
+            EnsureConsistentObjectMetadata(objectRowsList);
+
+            var first = objectRowsList[0];
+            if (first.IsNode || first.IsEdge)
+            {
+                warnings.Add(Warning("catalog.graphEntitySkipped", ObjectIdentity(first), "Graph node/edge tables are not exposed by the v1 catalog."));
+                continue;
+            }
+
+            if (first.IsMemoryOptimized)
+            {
+                warnings.Add(Warning("catalog.memoryOptimizedEntitySkipped", ObjectIdentity(first), "Memory-optimized tables are not exposed by the v1 catalog."));
+                continue;
+            }
+
+            if (first.IsExternal)
+            {
+                warnings.Add(Warning("catalog.externalEntitySkipped", ObjectIdentity(first), "External tables are not exposed by the v1 catalog."));
+                continue;
+            }
+
+            var keptColumns = new List<SqlServerCatalogColumnMetadata>(objectRowsList.Length);
+            foreach (var row in objectRowsList)
+            {
+                if (row.GeneratedAlwaysType is >= 5 and <= 8)
+                {
+                    warnings.Add(Warning(
+                        "catalog.ledgerColumnSkipped",
+                        ColumnIdentity(row),
+                        "Ledger-generated columns are not exposed by the v1 catalog."));
+                    continue;
+                }
+
+                keptColumns.Add(row);
+            }
+
+            if (keptColumns.Count == 0)
+            {
+                warnings.Add(Warning(
+                    "catalog.entityHasNoExposedColumns",
+                    ObjectIdentity(first),
+                    "Every column of this object is unsupported for the v1 catalog; the object is omitted."));
+                continue;
+            }
+
+            objectRows.Add(objectId, keptColumns);
+        }
+
+        var includedObjectIds = objectRows.Keys.ToHashSet();
         var keyAndIndexByObjectId = keyAndIndexRows
             .Select(ValidateKeyOrIndexRow)
+            .Where(row =>
+            {
+                RejectUnknownMetadataObject(row.ObjectId, allObjectRows, "key/index");
+                return includedObjectIds.Contains(row.ObjectId);
+            })
             .GroupBy(static row => row.ObjectId)
             .ToDictionary(static group => group.Key, static group => (IEnumerable<SqlServerCatalogKeyOrIndexMetadata>)group);
         var foreignKeysBySourceObjectId = foreignKeyRows
             .Select(ValidateForeignKeyRow)
+            .Where(row =>
+            {
+                RejectUnknownMetadataObject(row.SourceObjectId, allObjectRows, "foreign-key source");
+                return includedObjectIds.Contains(row.SourceObjectId);
+            })
             .GroupBy(static row => row.SourceObjectId)
             .ToDictionary(static group => group.Key, static group => (IEnumerable<SqlServerCatalogForeignKeyMetadata>)group);
-
-        RejectOrphanMetadata(keyAndIndexByObjectId.Keys, objectRows, "key/index");
-        RejectOrphanMetadata(foreignKeysBySourceObjectId.Keys, objectRows, "foreign-key source");
 
         var entities = objectRows
             .Select(pair => CreateEntity(
                 pair.Value,
                 keyAndIndexByObjectId.GetValueOrDefault(pair.Key, Array.Empty<SqlServerCatalogKeyOrIndexMetadata>()),
                 foreignKeysBySourceObjectId.GetValueOrDefault(pair.Key, Array.Empty<SqlServerCatalogForeignKeyMetadata>()),
-                objectRows))
+                objectRows,
+                warnings))
             .OrderBy(static entity => entity.Identity.Schema, StringComparer.Ordinal)
             .ThenBy(static entity => entity.Identity.ObjectName, StringComparer.Ordinal)
             .ToArray();
 
-        return new TechnicalCatalog("1.0", "sqlserver", entities);
+        return new TechnicalCatalog("1.0", "sqlserver", entities, warnings);
     }
+
+    private static void EnsureConsistentObjectMetadata(SqlServerCatalogColumnMetadata[] rows)
+    {
+        var first = rows[0];
+        foreach (var row in rows)
+        {
+            if (!HasSameObjectMetadata(first, row))
+            {
+                throw new InvalidOperationException(
+                    $"SQL Server metadata for '{ObjectIdentity(row)}' is inconsistent.");
+            }
+        }
+    }
+
+    private static void RejectUnknownMetadataObject(
+        int objectId,
+        Dictionary<int, IGrouping<int, SqlServerCatalogColumnMetadata>> objectRows,
+        string metadataKind)
+    {
+        if (!objectRows.ContainsKey(objectId))
+        {
+            throw new InvalidOperationException($"SQL Server {metadataKind} metadata is not part of the technical catalog.");
+        }
+    }
+
+    private static string ObjectIdentity(SqlServerCatalogColumnMetadata row) => $"{row.SchemaName}.{row.ObjectName}";
+
+    private static string ColumnIdentity(SqlServerCatalogColumnMetadata row) => $"{row.SchemaName}.{row.ObjectName}.{row.ColumnName}";
+
+    private static CatalogWarning Warning(string code, string subject, string message) => new(code, subject, message);
 
     private static SqlServerCatalogColumnMetadata ValidateRow(SqlServerCatalogColumnMetadata row)
     {
@@ -106,9 +203,10 @@ internal static class SqlServerCatalogProjection
             throw new InvalidOperationException("SQL Server temporal metadata is inconsistent with catalog discovery.");
         }
 
-        if (row.GeneratedAlwaysType is < 0 or > 2)
+        if (row.GeneratedAlwaysType is not (>= 0 and <= 2) and not (>= 5 and <= 8))
         {
-            throw new InvalidOperationException("SQL Server generated-always metadata is not supported by this catalog slice.");
+            throw new InvalidOperationException(
+                $"SQL Server generated-always metadata for '{row.SchemaName}.{row.ObjectName}.{row.ColumnName}' is not supported by this catalog slice.");
         }
 
         if (row.IsPersistedComputed && !row.IsComputed)
@@ -162,20 +260,13 @@ internal static class SqlServerCatalogProjection
     }
 
     private static TechnicalEntity CreateEntity(
-        IGrouping<int, SqlServerCatalogColumnMetadata> objectRows,
+        IReadOnlyList<SqlServerCatalogColumnMetadata> objectRows,
         IEnumerable<SqlServerCatalogKeyOrIndexMetadata> keyAndIndexRows,
         IEnumerable<SqlServerCatalogForeignKeyMetadata> foreignKeyRows,
-        Dictionary<int, IGrouping<int, SqlServerCatalogColumnMetadata>> allObjectRows)
+        Dictionary<int, IReadOnlyList<SqlServerCatalogColumnMetadata>> allObjectRows,
+        List<CatalogWarning> warnings)
     {
-        var first = objectRows.First();
-        foreach (var row in objectRows)
-        {
-            if (!HasSameObjectMetadata(first, row))
-            {
-                throw new InvalidOperationException("SQL Server metadata rows for one object are inconsistent.");
-            }
-        }
-
+        var first = objectRows[0];
         var fields = objectRows
             .Select(CreateField)
             .OrderBy(static field => field.Ordinal)
@@ -237,10 +328,14 @@ internal static class SqlServerCatalogProjection
 
                 if (!allObjectRows.TryGetValue(firstRow.TargetObjectId, out var targetRows))
                 {
-                    throw new InvalidOperationException("SQL Server foreign-key target is not part of the technical catalog.");
+                    warnings.Add(Warning(
+                        "catalog.foreignKeyTargetExcluded",
+                        ObjectIdentity(first),
+                        $"Foreign key '{firstRow.ForeignKeyName}' targets '{firstRow.TargetSchemaName}.{firstRow.TargetObjectName}', which is outside the exposed catalog; the relationship is omitted."));
+                    return null;
                 }
 
-                var targetFirst = targetRows.First();
+                var targetFirst = targetRows[0];
                 if (!string.Equals(targetFirst.SchemaName, firstRow.TargetSchemaName, StringComparison.Ordinal)
                     || !string.Equals(targetFirst.ObjectName, firstRow.TargetObjectName, StringComparison.Ordinal))
                 {
@@ -263,6 +358,8 @@ internal static class SqlServerCatalogProjection
                     new PhysicalObjectIdentity(firstRow.TargetSchemaName, firstRow.TargetObjectName),
                     pairs);
             })
+            .Where(static relationship => relationship is not null)
+            .Select(static relationship => relationship!)
             .OrderBy(static relationship => relationship.Name, StringComparer.Ordinal)
             .ToArray();
 
@@ -312,12 +409,26 @@ internal static class SqlServerCatalogProjection
         && string.Equals(expected.ObjectName, actual.ObjectName, StringComparison.Ordinal)
         && string.Equals(expected.ObjectType, actual.ObjectType, StringComparison.Ordinal)
         && expected.TemporalType == actual.TemporalType
+        && expected.IsNode == actual.IsNode
+        && expected.IsEdge == actual.IsEdge
+        && expected.IsMemoryOptimized == actual.IsMemoryOptimized
+        && expected.IsExternal == actual.IsExternal
         && string.Equals(expected.ObjectDescription, actual.ObjectDescription, StringComparison.Ordinal);
 
     private static TechnicalField CreateField(SqlServerCatalogColumnMetadata row)
     {
-        var mapping = SqlServerTypeMapper.Map(
-            new SqlServerColumnTypeMetadata(row.ProviderTypeName, row.MaxLength, row.Precision, row.Scale));
+        SqlServerTypeMapping mapping;
+        try
+        {
+            mapping = SqlServerTypeMapper.Map(
+                new SqlServerColumnTypeMetadata(row.ProviderTypeName, row.MaxLength, row.Precision, row.Scale));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            throw new InvalidOperationException(
+                $"SQL Server type metadata for '{row.SchemaName}.{row.ObjectName}.{row.ColumnName}' is invalid.",
+                ex);
+        }
 
         return new TechnicalField(
             row.ColumnName,

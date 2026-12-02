@@ -13,7 +13,7 @@ public sealed class SqlServerCatalogIntrospectorTests
     [InlineData("   ")]
     public void ConstructorRejectsBlankConnectionStrings(string? connectionString)
     {
-        Assert.ThrowsAny<ArgumentException>(() => new SqlServerCatalogIntrospector(connectionString!));
+        Assert.ThrowsAny<ArgumentException>(() => new SqlServerCatalogIntrospector(connectionString!, Options()));
     }
 
     [Theory]
@@ -21,7 +21,9 @@ public sealed class SqlServerCatalogIntrospectorTests
     [InlineData(-1)]
     public void ConstructorRequiresPositiveCommandTimeout(int commandTimeoutSeconds)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new SqlServerCatalogIntrospector("Server=(local);Database=fixture;", commandTimeoutSeconds));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SqlServerCatalogIntrospector(
+            "Server=(local);Database=fixture;",
+            Options(commandTimeoutSeconds: commandTimeoutSeconds)));
     }
 
     [Fact]
@@ -152,15 +154,65 @@ public sealed class SqlServerCatalogIntrospectorTests
     }
 
     [Fact]
-    public void RejectsForeignKeysWhoseTargetIsNotDiscovered()
+    public void DropsForeignKeysWhoseTargetIsNotDiscoveredWithWarning()
     {
         SqlServerCatalogColumnMetadata[] rows = [Row(10, "sales", "Invoices", "U", 0, "CustomerId", 1, "int", 4, 10, 0)];
         SqlServerCatalogForeignKeyMetadata[] foreignKeyRows = [ForeignKey(10, "FK_Invoices_Customers", 99, "crm", "Customers", 1, "CustomerId", "CustomerId")];
 
-        Assert.Throws<InvalidOperationException>(() => SqlServerCatalogProjection.CreateCatalog(
+        var catalog = SqlServerCatalogProjection.CreateCatalog(
             rows,
             Array.Empty<SqlServerCatalogKeyOrIndexMetadata>(),
-            foreignKeyRows));
+            foreignKeyRows);
+
+        Assert.Empty(Assert.Single(catalog.Entities).Relationships);
+        var warning = Assert.Single(catalog.Warnings);
+        Assert.Equal("catalog.foreignKeyTargetExcluded", warning.Code);
+        Assert.Equal("sales.Invoices", warning.Subject);
+    }
+
+    [Fact]
+    public void SkipsGraphTablesAndMemoryOptimizedAndExternalObjectsWithWarnings()
+    {
+        var catalog = SqlServerCatalogProjection.CreateCatalog(
+        [
+            Row(10, "sales", "Invoices", "U", 0, "InvoiceId", 1, "int", 4, 10, 0),
+            Row(20, "sales", "GraphNodes", "U", 0, "Id", 1, "int", 4, 10, 0, isNode: true),
+            Row(30, "sales", "GraphEdges", "U", 0, "Id", 1, "int", 4, 10, 0, isEdge: true),
+            Row(40, "sales", "MemoryTable", "U", 0, "Id", 1, "int", 4, 10, 0, isMemoryOptimized: true),
+            Row(50, "sales", "ExternalTable", "U", 0, "Id", 1, "int", 4, 10, 0, isExternal: true),
+        ]);
+
+        Assert.Equal(["sales.Invoices"], catalog.Entities.Select(entity => entity.Identity.ToString()));
+        Assert.Equal(
+            ["catalog.externalEntitySkipped", "catalog.graphEntitySkipped", "catalog.graphEntitySkipped", "catalog.memoryOptimizedEntitySkipped"],
+            catalog.Warnings.Select(warning => warning.Code));
+    }
+
+    [Fact]
+    public void SkipsLedgerColumnsWithWarningsAndKeepsTheRemainingEntity()
+    {
+        var catalog = SqlServerCatalogProjection.CreateCatalog(
+        [
+            Row(10, "sales", "Invoices", "U", 0, "InvoiceId", 1, "int", 4, 10, 0),
+            Row(10, "sales", "Invoices", "U", 0, "LedgerTransactionId", 2, "bigint", 8, 19, 0, generatedAlwaysType: 5),
+        ]);
+
+        var entity = Assert.Single(catalog.Entities);
+        Assert.Equal(["InvoiceId"], entity.Fields.Select(field => field.Name));
+        var warning = Assert.Single(catalog.Warnings);
+        Assert.Equal("catalog.ledgerColumnSkipped", warning.Code);
+        Assert.Equal("sales.Invoices.LedgerTransactionId", warning.Subject);
+    }
+
+    [Fact]
+    public void NamesTheColumnWhenTypeMetadataIsInvalid()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => SqlServerCatalogProjection.CreateCatalog(
+        [
+            Row(10, "sales", "Invoices", "U", 0, "Amount", 1, "decimal", 9, 99, 0),
+        ]));
+
+        Assert.Contains("sales.Invoices.Amount", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -251,7 +303,11 @@ public sealed class SqlServerCatalogIntrospectorTests
         int generatedAlwaysType = 0,
         int systemTypeId = 0,
         string? objectDescription = null,
-        string? columnDescription = null) =>
+        string? columnDescription = null,
+        bool isNode = false,
+        bool isEdge = false,
+        bool isMemoryOptimized = false,
+        bool isExternal = false) =>
         new(
             objectId,
             schema,
@@ -271,7 +327,14 @@ public sealed class SqlServerCatalogIntrospectorTests
             precision,
             scale,
             objectDescription,
-            columnDescription);
+            columnDescription,
+            isNode,
+            isEdge,
+            isMemoryOptimized,
+            isExternal);
+
+    private static SqlServerCatalogIntrospectionOptions Options(int commandTimeoutSeconds = 30) =>
+        new(["crm", "sales"], commandTimeoutSeconds: commandTimeoutSeconds);
 
     private static SqlServerCatalogKeyOrIndexMetadata Key(
         int objectId,

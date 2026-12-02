@@ -24,6 +24,22 @@ public static class TechnicalCatalogCanonicalJson
             writer.WriteStartObject();
             writer.WriteString("catalogVersion", catalog.CatalogVersion);
             writer.WriteString("provider", catalog.Provider);
+            if (catalog.Warnings.Count > 0)
+            {
+                writer.WritePropertyName("warnings");
+                writer.WriteStartArray();
+                foreach (var warning in catalog.Warnings)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("code", warning.Code);
+                    writer.WriteString("subject", warning.Subject);
+                    writer.WriteString("message", warning.Message);
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndArray();
+            }
+
             writer.WritePropertyName("entities");
             writer.WriteStartArray();
             foreach (var entity in catalog.Entities
@@ -69,7 +85,11 @@ public static class TechnicalCatalogCanonicalJson
             throw new ArgumentException("The technical catalog JSON did not deserialize.", nameof(json));
         }
 
-        return new TechnicalCatalog(dto.CatalogVersion, dto.Provider, dto.Entities.Select(ToEntity));
+        return new TechnicalCatalog(
+            dto.CatalogVersion,
+            dto.Provider,
+            dto.Entities.Select(ToEntity),
+            dto.Warnings?.Select(warning => new CatalogWarning(warning.Code, warning.Subject, warning.Message)));
     }
 
     private static TechnicalEntity ToEntity(EntityDto dto) => new(
@@ -137,7 +157,9 @@ public static class TechnicalCatalogCanonicalJson
         _ => throw new ArgumentException($"Unknown canonical scalar wire name '{wireName}'.", nameof(wireName)),
     };
 
-    private sealed record CatalogDto(string CatalogVersion, string Provider, EntityDto[] Entities);
+    private sealed record CatalogDto(string CatalogVersion, string Provider, EntityDto[] Entities, WarningDto[]? Warnings);
+
+    private sealed record WarningDto(string Code, string Subject, string Message);
 
     private sealed record EntityDto(
         string Schema,

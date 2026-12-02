@@ -9,7 +9,7 @@ namespace TheSqlODataMcp.SqlServer;
 /// </summary>
 public sealed class SqlServerCatalogIntrospector
 {
-    private const string CatalogQuery = """
+    private const string CatalogQueryTemplate = """
         SELECT
             [o].[object_id] AS [ObjectId],
             [s].[name] AS [SchemaName],
@@ -29,7 +29,11 @@ public sealed class SqlServerCatalogIntrospector
             [c].[precision] AS [Precision],
             [c].[scale] AS [Scale],
             CONVERT(nvarchar(max), [object_description].[value]) AS [ObjectDescription],
-            CONVERT(nvarchar(max), [column_description].[value]) AS [ColumnDescription]
+            CONVERT(nvarchar(max), [column_description].[value]) AS [ColumnDescription],
+            COALESCE([t].[is_node], CONVERT(bit, 0)) AS [IsNode],
+            COALESCE([t].[is_edge], CONVERT(bit, 0)) AS [IsEdge],
+            COALESCE([t].[is_memory_optimized], CONVERT(bit, 0)) AS [IsMemoryOptimized],
+            COALESCE([t].[is_external], CONVERT(bit, 0)) AS [IsExternal]
         FROM [sys].[objects] AS [o]
         INNER JOIN [sys].[schemas] AS [s]
             ON [s].[schema_id] = [o].[schema_id]
@@ -56,6 +60,7 @@ public sealed class SqlServerCatalogIntrospector
             AND [o].[is_ms_shipped] = 0
             AND [s].[name] NOT IN (N'sys', N'INFORMATION_SCHEMA')
             AND COALESCE([t].[temporal_type], 0) <> 1
+            /*COLUMN_FILTER*/
         ORDER BY [s].[name], [o].[name], [c].[column_id];
 
         SELECT
@@ -96,6 +101,7 @@ public sealed class SqlServerCatalogIntrospector
                 AND [o].[is_ms_shipped] = 0
                 AND [s].[name] NOT IN (N'sys', N'INFORMATION_SCHEMA')
                 AND [t].[temporal_type] <> 1
+                /*KEY_FILTER*/
 
             UNION ALL
 
@@ -135,6 +141,7 @@ public sealed class SqlServerCatalogIntrospector
                 AND [i].[type] IN (1, 2)
                 AND [i].[is_hypothetical] = 0
                 AND [i].[is_disabled] = 0
+                /*INDEX_FILTER*/
         ) AS [metadata]
         ORDER BY [metadata].[ObjectId], [metadata].[MetadataKind], [metadata].[MetadataName], [metadata].[KeyOrdinal];
 
@@ -174,25 +181,70 @@ public sealed class SqlServerCatalogIntrospector
             AND [target].[is_ms_shipped] = 0
             AND [target_schema].[name] NOT IN (N'sys', N'INFORMATION_SCHEMA')
             AND [target_table].[temporal_type] <> 1
+            /*FK_FILTER*/
         ORDER BY [fk].[parent_object_id], [fk].[name], [fkc].[constraint_column_id];
         """;
 
     private readonly string connectionString;
-    private readonly int commandTimeoutSeconds;
+    private readonly SqlServerCatalogIntrospectionOptions options;
+    private readonly string catalogQuery;
 
     /// <summary>
-    /// Creates a SQL Server catalog introspector.
+    /// Creates a SQL Server catalog introspector. The options are validated here, at startup.
     /// </summary>
-    public SqlServerCatalogIntrospector(string connectionString, int commandTimeoutSeconds = 30)
+    public SqlServerCatalogIntrospector(string connectionString, SqlServerCatalogIntrospectionOptions options)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-        if (commandTimeoutSeconds <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(commandTimeoutSeconds), "The command timeout must be positive.");
-        }
+        ArgumentNullException.ThrowIfNull(options);
 
         this.connectionString = connectionString;
-        this.commandTimeoutSeconds = commandTimeoutSeconds;
+        this.options = options;
+        catalogQuery = BuildCatalogQuery(options);
+    }
+
+    private static string BuildCatalogQuery(SqlServerCatalogIntrospectionOptions options)
+    {
+        var filter = BuildFilter(options, "[s]", "[o]");
+        var sourceFilter = BuildFilter(options, "[source_schema]", "[source]");
+        return CatalogQueryTemplate
+            .Replace("/*COLUMN_FILTER*/", filter, StringComparison.Ordinal)
+            .Replace("/*KEY_FILTER*/", filter, StringComparison.Ordinal)
+            .Replace("/*INDEX_FILTER*/", filter, StringComparison.Ordinal)
+            .Replace("/*FK_FILTER*/", sourceFilter, StringComparison.Ordinal);
+    }
+
+    private static string BuildFilter(
+        SqlServerCatalogIntrospectionOptions options,
+        string schemaExpression,
+        string objectExpression)
+    {
+        var included = string.Join(
+            ", ",
+            options.IncludedSchemas.Select(static (_, index) => string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"@includedSchema{index}")));
+
+        var builder = new System.Text.StringBuilder();
+        builder.Append("AND ").Append(schemaExpression).Append(".name IN (").Append(included).Append(')');
+        if (options.ExcludedObjects.Count == 0)
+        {
+            return builder.ToString();
+        }
+
+        builder.Append(" AND NOT (");
+        for (var index = 0; index < options.ExcludedObjects.Count; index++)
+        {
+            if (index > 0)
+            {
+                builder.Append(" OR ");
+            }
+
+            builder.Append('(').Append(schemaExpression).Append(".name = @excludedSchema").Append(index)
+                .Append(" AND ").Append(objectExpression).Append(".name = @excludedObject").Append(index).Append(')');
+        }
+
+        builder.Append(')');
+        return builder.ToString();
     }
 
     /// <summary>
@@ -204,9 +256,28 @@ public sealed class SqlServerCatalogIntrospector
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
         await using var command = connection.CreateCommand();
-        command.CommandText = CatalogQuery;
+        command.CommandText = catalogQuery;
         command.CommandType = CommandType.Text;
-        command.CommandTimeout = commandTimeoutSeconds;
+        command.CommandTimeout = options.CommandTimeoutSeconds;
+        for (var index = 0; index < options.IncludedSchemas.Count; index++)
+        {
+            command.Parameters.Add(new SqlParameter($"@includedSchema{index}", SqlDbType.NVarChar, 128)
+            {
+                Value = options.IncludedSchemas[index],
+            });
+        }
+
+        for (var index = 0; index < options.ExcludedObjects.Count; index++)
+        {
+            command.Parameters.Add(new SqlParameter($"@excludedSchema{index}", SqlDbType.NVarChar, 128)
+            {
+                Value = options.ExcludedObjects[index].Schema,
+            });
+            command.Parameters.Add(new SqlParameter($"@excludedObject{index}", SqlDbType.NVarChar, 128)
+            {
+                Value = options.ExcludedObjects[index].ObjectName,
+            });
+        }
 
         await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
         var rows = new List<SqlServerCatalogColumnMetadata>();
@@ -265,7 +336,11 @@ public sealed class SqlServerCatalogIntrospector
             reader.GetByte(15),
             reader.GetByte(16),
             reader.IsDBNull(17) ? null : reader.GetString(17),
-            reader.IsDBNull(18) ? null : reader.GetString(18));
+            reader.IsDBNull(18) ? null : reader.GetString(18),
+            reader.GetBoolean(19),
+            reader.GetBoolean(20),
+            reader.GetBoolean(21),
+            reader.GetBoolean(22));
 
     private static SqlServerCatalogKeyOrIndexMetadata ReadKeyOrIndexMetadata(SqlDataReader reader) =>
         new(

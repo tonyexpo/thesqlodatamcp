@@ -4,6 +4,7 @@ using Xunit;
 
 namespace TheSqlODataMcp.IntegrationTests;
 
+[Collection(SqlServerIntegrationTestGroup.Name)]
 public sealed class SqlServerCatalogIntrospectorIntegrationTests
 {
     [Fact]
@@ -16,7 +17,7 @@ public sealed class SqlServerCatalogIntrospectorIntegrationTests
         try
         {
             await fixture.BootstrapAsync(timeout.Token);
-            var introspector = new SqlServerCatalogIntrospector(fixture.CatalogConnectionString);
+            var introspector = new SqlServerCatalogIntrospector(fixture.CatalogConnectionString, new SqlServerCatalogIntrospectionOptions(SqlServerReportingCatalogFixture.AllSchemas));
 
             var first = await introspector.IntrospectAsync(timeout.Token);
             var second = await introspector.IntrospectAsync(timeout.Token);

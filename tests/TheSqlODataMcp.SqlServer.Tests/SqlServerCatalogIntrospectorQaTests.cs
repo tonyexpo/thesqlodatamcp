@@ -12,7 +12,7 @@ public sealed class SqlServerCatalogIntrospectorQaTests
     public void CatalogCommandIsFixedReadOnlyAndReturnsExactlyTheThreeExpectedMetadataResultSets()
     {
         var queryField = typeof(SqlServerCatalogIntrospector).GetField(
-            "CatalogQuery",
+            "CatalogQueryTemplate",
             BindingFlags.NonPublic | BindingFlags.Static);
         var query = Assert.IsType<string>(queryField?.GetRawConstantValue());
 
@@ -68,7 +68,11 @@ public sealed class SqlServerCatalogIntrospectorQaTests
                 10,
                 0,
                 null,
-                null),
+                null,
+                false,
+                false,
+                false,
+                false),
         ]);
 
         var field = Assert.Single(Assert.Single(catalog.Entities).Fields);
@@ -144,5 +148,9 @@ public sealed class SqlServerCatalogIntrospectorQaTests
             precision,
             0,
             null,
-            null);
+            null,
+            false,
+            false,
+            false,
+            false);
 }
