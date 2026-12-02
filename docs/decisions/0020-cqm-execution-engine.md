@@ -33,9 +33,15 @@ one query = one `SELECT`; every literal is a parameter and every identifier is r
   `DATETRUNC`.
 - **Execution.** `SqlServerQueryExecutor` binds, plans, compiles, and executes over ADO.NET. It owns a
   `SemaphoreSlim` permit released in `finally`, propagates cancellation and command timeout, bounds rows and
-  result bytes while reading, returns the compact column/rows/page/metadata/warnings envelope, and maps failures
-  to stable `execution.*` codes without SQL, connection strings, literal values, or source data. A hidden or
-  unknown entity remains indistinguishable, and the source identity is expected to be read-only.
+  result bytes **while reading** (strings/binary are chunked up to the remaining budget), returns the compact
+  column/rows/page/metadata/warnings envelope, and maps failures to stable `execution.*` codes without SQL,
+  connection strings, literal values, or source data. A hidden or unknown entity remains indistinguishable, and
+  the source identity is expected to be read-only.
+- **Paging/order and division.** When `orderBy` is omitted, a keyless or analytical/distinct query uses a stable
+  `ORDER BY (SELECT NULL)` for offset zero; a nonzero offset on a keyless/analytical/distinct query is rejected
+  with `cqm.orderRequired`. `nextOffset` advances by the returned row count whenever the page is full or
+  truncated by a budget, so a byte/row-truncated page remains resumable. Division by zero is not hidden with
+  `NULLIF`; the provider error is mapped to `execution.failed`.
 
 ## Consequences
 
@@ -50,6 +56,6 @@ one query = one `SELECT`; every literal is a parameter and every identifier is r
 
 ## Acceptance evidence
 
-Local: warning-free build; 426 non-SQL tests; 3 fixture-static; 6 real SQL integration tests on SQL Server 2025
+Local: warning-free build; 433 non-SQL tests; 3 fixture-static; 6 real SQL integration tests on SQL Server 2025
 (`sql1`), including entity, analytical, joined, truncated-byte, page, cancelled and source-down cases; formatter
 and Markdown links pass. Independent Q2 review is required before this ADR moves to Accepted.

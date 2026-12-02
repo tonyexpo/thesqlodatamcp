@@ -29,7 +29,8 @@
   analytical/join planning (`CqmQueryPlanner`); one-SELECT SQL Server compiler with typed parameters, escaped catalog
   identifiers, controlled total count and portable `dateTrunc`; ADO.NET executor with read-only queries, cancellation,
   concurrency permits, row/byte budgets and the compact envelope. Local gates: 426 non-SQL, 3 fixture-static, 6/6 real
-  SQL on `sql1`; Q2 pending.
+  SQL on `sql1`. Q2 (2026-12-02) returned FAIL: default ordering on grouped/distinct queries, `dateTrunc` on
+  `time`, and eight typing/limit defects; all fixed in `c9261c0` (final gate 433 non-SQL).
 - S0–S4 (2026-12-02): SQL-00 support-matrix ADR 0017; mandatory `IncludedSchemas`/`ExcludedObjects` applied in SQL
   with cross-boundary foreign-key warnings; deterministic `CatalogWarning`s and named diagnostics for skipped
   graph/memory-optimized/external/ledger metadata; the administrator `publicGuide` through overlay, merged catalog,

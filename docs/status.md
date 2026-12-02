@@ -9,7 +9,7 @@ Current state only; history is in [changelog.md](changelog.md).
 | --- | --- |
 | Milestone | 2 — CQM and SQL Server query engine |
 | Last implemented work | S5–S8: SQL-03…06 normalization/typing, planning, compilation and execution on `dev/m2-05-08` |
-| Pending QA | Q2 adversarial review of S5–S8 |
+| Pending QA | Q2b verification of the Q2 fixes (Q2 FAIL on `02d21ca`; fixes in `c9261c0`) |
 | Next steps | Q2, then PR-B for the owner merge |
 | Owner decision needed | None — SQL-00 defaults recorded in ADR 0017 |
 | Authorized work | S5–S8 implemented; PR-B after Q2 |
@@ -20,8 +20,8 @@ Current state only; history is in [changelog.md](changelog.md).
 
 | Gate | Result | SHA |
 | --- | --- | --- |
-| Build | warning-free, 0 errors (local, candidate) | `dev/m2-01-04` |
-| Non-SQL tests | 426 pass (Core 270, Persistence 37, SqlServer 113, Integration 5, Protocol 1) | candidate |
+| Build | warning-free, 0 errors (local, candidate) | `dev/m2-05-08` |
+| Non-SQL tests | 433 pass (Core 275, Persistence 37, SqlServer 115, Integration 5, Protocol 1) | candidate |
 | Formatter, Markdown links | pass | candidate |
 | Fixture-static | 3 pass | candidate |
 | Real SQL Server (`sql1`, SQL Server 2025) | 6 pass, serialized collection | candidate |

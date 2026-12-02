@@ -139,7 +139,7 @@ None pending (Milestone 2 has no owner-only checks).
 | SQL-01c | Public catalog boundary test (`CatalogBoundaryTests`). |
 | QA0 2026-11-30 | Phase A′ + SQL-01c independently reviewed on `d51c117`: PASS_WITH_MINORS, no P0/P1; 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized. |
 | S0–S4 2026-12-02 | SQL-00 support-matrix ADR; SQL-01a/01b exposure filters and diagnostics; SQL-01d public guide; SQL-02a–02d snapshot binding and limits. Local gates: 412 non-SQL, 3 fixture-static, 4/4 real SQL; QA8-01/02/05 and Q1-01…06 closed. Q1 verdict PASS_WITH_MINORS. |
-| S5–S8 2026-12-02 | SQL-03 normalization/typing/capabilities; SQL-04 analytical shape and explicit joins; SQL-05 parameterized SQL compiler; SQL-06 execution, limits and compact envelope. Local gates: 426 non-SQL, 3 fixture-static, 6/6 real SQL. |
+| S5–S8 2026-12-02 | SQL-03 normalization/typing/capabilities; SQL-04 analytical shape and explicit joins; SQL-05 parameterized SQL compiler; SQL-06 execution, limits and compact envelope. Local gates: 433 non-SQL, 3 fixture-static, 6/6 real SQL; Q2 FAIL then fixed in `c9261c0`. |
 
 ## Carried over
 

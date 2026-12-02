@@ -14,7 +14,7 @@ earlier dated reports are in Git history.
 | Phase A′ (SQL7-01…04, SQL-A5, SQL-A6a) and SQL-01c | `d51c117` | **PASS_WITH_MINORS** | QA0 2026-11-30: 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized; no P0/P1; QA8-01…05 deferred. |
 | S0–S4 (SQL-00, SQL-01a/01b/01d/02a–02d) | `c8ca871` | **PASS_WITH_MINORS** | Q1 2026-12-02: 408 non-SQL, 3 fixture-static, 4/4 real SQL; Q1-01…06 recorded and fixed in `a52b932`. |
 | Q1 fixes | `9e92ca8` | **PASS_WITH_MINORS** | Q1b 2026-12-02: 411 non-SQL, 64 probe assertions, 4/4 real SQL; all six fixes confirmed; Q1b-01/02 (P3 docs/test) closed after the round. |
-| S5–S8 (SQL-03…06) | `dev/m2-05-08` | **PENDING Q2** | Candidate after the execution slice; ready for the M2 exit QA. |
+| S5–S8 (SQL-03…06) | `02d21ca` | **FAIL** | Q2 2026-12-02: 2 P1 (default ordering on grouped/distinct queries; `dateTrunc` on `time`) and 8 P2/P3 defects; all fixed in `c9261c0`; Q2b verification pending. |
 
 ## Open and deferred findings
 
@@ -40,4 +40,18 @@ earlier dated reports are in Git history.
 | Q1-05 | P3 | Q1 2026-12-02 / `c8ca871` | `CqmQueryLimits.DefaultPageSize` was never used. | — | FIXED in `a52b932` (removed) |
 | Q1-06 | P3 | Q1 2026-12-02 / `c8ca871` | Checkpoint C table-driven name coverage was only separate facts. | — | FIXED in `a52b932` (Theory table added) |
 | Q1b-01 | P3 | Q1b 2026-12-02 / `9e92ca8` | ADR 0018/0019 bodies still said "pending Q1" while the status was Accepted. | — | FIXED (acceptance text updated) |
+| Q2-01 | P1 | Q2 2026-12-02 / `02d21ca` | Implicit key ordering made every grouped/aggregate/distinct query without `orderBy` fail at SQL Server. | — | FIXED in `c9261c0` (placeholder order / `cqm.orderRequired`) |
+| Q2-02 | P1 | Q2 2026-12-02 / `02d21ca` | `dateTrunc` on `time` returned `datetime` and crashed `TimeSpan.Parse`. | — | FIXED in `c9261c0` (rejected by typing; executor also maps conversion failures) |
+| Q2-03 | P2 | Q2 2026-12-02 / `02d21ca` | `avg(int / int)` was not cast because `divide` was not treated as integer. | — | FIXED in `c9261c0` |
+| Q2-04 | P2 | Q2 2026-12-02 / `02d21ca` | `sum(smallint)` declared `int16` while SQL returns `int`. | — | FIXED in `c9261c0` (int64 + bigint cast) |
+| Q2-05 | P2 | Q2 2026-12-02 / `02d21ca` | `coalesce` did not promote mixed numeric types. | — | FIXED in `c9261c0` |
+| Q2-06 | P2 | Q2 2026-12-02 / `02d21ca` | `MaxResultBytes` was applied after materializing a large value. | — | FIXED in `c9261c0` (chunked bounded read) |
+| Q2-07 | P2 | Q2 2026-12-02 / `02d21ca` | HAVING group-by completeness was not validated. | — | FIXED in `c9261c0` |
+| Q2-08 | P3 | Q2 2026-12-02 / `02d21ca` | A literal could be used as an order key. | — | FIXED in `c9261c0` |
+| Q2-09 | P3 | Q2 2026-12-02 / `02d21ca` | Aggregate only in `orderBy` was not classified as analytical. | — | FIXED in `c9261c0` |
+| Q2-10 | P3 | Q2 2026-12-02 / `02d21ca` | LEFT JOIN fields were declared non-nullable. | — | FIXED in `c9261c0` |
+| Q2-11 | P3 | Q2 2026-12-02 / `02d21ca` | `dateTrunc` units were provider-checked, not CQM-checked. | — | FIXED in `c9261c0` |
+| Q2-12 | P3 | Q2 2026-12-02 / `02d21ca` | `nextOffset` was null on byte-truncated pages. | — | DECIDED in `c9261c0` and documented in ADR 0020 |
+| Q2-13 | P3 | Q2 2026-12-02 / `02d21ca` | `divide` hid zero with `NULLIF`, diverging from SQL semantics. | — | FIXED in `c9261c0` |
+| Q2-14 | P3 | Q2 2026-12-02 / `02d21ca` | Real-SQL tests lacked typed-value and row-budget assertions. | — | PARTIAL in `c9261c0` (typed values, row budget); timeout/mid-flight remain probe-only |
 | Q1b-02 | P3 | Q1b 2026-12-02 / `9e92ca8` | The named projection error had no automated regression assertion. | — | FIXED (unit test asserts the entity name) |
