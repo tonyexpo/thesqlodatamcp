@@ -1,0 +1,252 @@
+using System.Data;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using TheSqlODataMcp.Core.Catalog;
+using TheSqlODataMcp.Core.Cqm;
+
+namespace TheSqlODataMcp.SqlServer;
+
+public sealed class SqlServerExecutionOptions
+{
+    public int TimeoutSeconds { get; init; } = 60;
+
+    public int MaxResultBytes { get; init; } = 10 * 1024 * 1024;
+
+    public int MaxConcurrentQueries { get; init; } = 8;
+
+    public int MaxRows { get; init; } = 10_000;
+}
+
+public sealed class QueryExecutionResult
+{
+    private QueryExecutionResult(QueryResultEnvelope? result, IReadOnlyList<CqmValidationError> errors)
+    {
+        Result = result;
+        Errors = errors;
+    }
+
+    public bool Succeeded => Result is not null;
+
+    public QueryResultEnvelope? Result { get; }
+
+    public IReadOnlyList<CqmValidationError> Errors { get; }
+
+    public static QueryExecutionResult Success(QueryResultEnvelope result) => new(result, []);
+
+    public static QueryExecutionResult Failure(string code, string message, string path = "$") =>
+        new(null, [new CqmValidationError(code, path, message)]);
+
+    public static QueryExecutionResult Failure(IReadOnlyList<CqmValidationError> errors) => new(null, errors);
+}
+
+/// <summary>
+/// Binds, plans, compiles, and executes one CQM query against SQL Server through a read-only ADO.NET
+/// connection. The permit is always released, cancellation and timeout are propagated, result bytes are
+/// bounded while reading, and failure messages never contain SQL, connection strings, or literal values.
+/// </summary>
+public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
+{
+    private readonly string connectionString;
+    private readonly SqlServerExecutionOptions options;
+    private readonly SemaphoreSlim permits;
+
+    public SqlServerQueryExecutor(string connectionString, SqlServerExecutionOptions options)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.TimeoutSeconds <= 0 || options.MaxResultBytes <= 0 || options.MaxConcurrentQueries <= 0 || options.MaxRows <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "Execution limits must be positive.");
+        }
+
+        this.connectionString = connectionString;
+        this.options = options;
+        permits = new SemaphoreSlim(options.MaxConcurrentQueries, options.MaxConcurrentQueries);
+    }
+
+    public void Dispose() => permits.Dispose();
+
+    public ValueTask DisposeAsync()
+    {
+        permits.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    public async Task<QueryExecutionResult> ExecuteAsync(
+        CqmQuery query,
+        ICatalogSnapshot snapshot,
+        CqmQueryLimits? queryLimits = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var bind = CqmBinder.Bind(query, snapshot, queryLimits);
+        if (!bind.Succeeded)
+        {
+            return QueryExecutionResult.Failure(bind.Errors);
+        }
+
+        var plan = CqmQueryPlanner.Plan(bind.Query!);
+        if (!plan.Succeeded)
+        {
+            return QueryExecutionResult.Failure(plan.Errors);
+        }
+
+        CompiledQuery compiled;
+        try
+        {
+            compiled = SqlServerQueryCompiler.Compile(plan.Plan!);
+        }
+        catch (SqlServerCompilationException ex)
+        {
+            return QueryExecutionResult.Failure(ex.Code, ex.Message);
+        }
+
+        try
+        {
+            await permits.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return QueryExecutionResult.Failure("execution.cancelled", "The query was cancelled.");
+        }
+
+        try
+        {
+            return await ExecuteCompiledAsync(query, snapshot, plan.Plan!, compiled, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return QueryExecutionResult.Failure("execution.cancelled", "The query was cancelled.");
+        }
+        catch (SqlException ex) when (ex.Number == -2)
+        {
+            return QueryExecutionResult.Failure("execution.timeout", "The query timed out.");
+        }
+        catch (SqlException)
+        {
+            return QueryExecutionResult.Failure("execution.sourceUnavailable", "The reporting source is unavailable.");
+        }
+        finally
+        {
+            permits.Release();
+        }
+    }
+
+    private async Task<QueryExecutionResult> ExecuteCompiledAsync(
+        CqmQuery query,
+        ICatalogSnapshot snapshot,
+        CqmPlan plan,
+        CompiledQuery compiled,
+        CancellationToken cancellationToken)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = compiled.Sql;
+        command.CommandType = CommandType.Text;
+        command.CommandTimeout = options.TimeoutSeconds;
+        AddParameters(command, compiled.Parameters);
+
+        long? totalCount = null;
+        if (compiled.CountSql is not null)
+        {
+            await using var countCommand = connection.CreateCommand();
+            countCommand.CommandText = compiled.CountSql;
+            countCommand.CommandType = CommandType.Text;
+            countCommand.CommandTimeout = options.TimeoutSeconds;
+            AddParameters(countCommand, compiled.Parameters);
+            totalCount = Convert.ToInt64(await countCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        }
+
+        var rows = new List<IReadOnlyList<object?>>();
+        var truncated = false;
+        var bytes = 0L;
+        await using (var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (rows.Count >= options.MaxRows || rows.Count >= query.Page.Limit)
+                {
+                    truncated = true;
+                    break;
+                }
+
+                var row = new object?[plan.Columns.Count];
+                for (var index = 0; index < plan.Columns.Count; index++)
+                {
+                    var value = await reader.IsDBNullAsync(index, cancellationToken).ConfigureAwait(false)
+                        ? null
+                        : ReadValue(reader.GetValue(index), plan.Columns[index].Type.Scalar);
+                    row[index] = value;
+                    bytes += EstimateBytes(value);
+                }
+
+                if (bytes > options.MaxResultBytes)
+                {
+                    truncated = true;
+                    break;
+                }
+
+                rows.Add(row);
+            }
+        }
+
+        stopwatch.Stop();
+        var nextOffset = rows.Count == query.Page.Limit && !truncated ? query.Page.Offset + rows.Count : (int?)null;
+        var envelope = new QueryResultEnvelope(
+            plan.Columns.Select(column => new QueryResultColumn(column.Alias, column.Type.Scalar)).ToArray(),
+            rows,
+            new QueryResultPage(query.Page.Limit, query.Page.Offset, nextOffset, truncated),
+            new QueryResultMetadata(stopwatch.ElapsedMilliseconds, PlanCatalogVersion(plan), totalCount),
+            truncated ? ["result.truncated"] : []);
+        return QueryExecutionResult.Success(envelope);
+    }
+
+    private static string PlanCatalogVersion(CqmPlan plan) => plan.Bound.Snapshot.View.Catalog.CatalogVersion;
+
+    private static void AddParameters(SqlCommand command, IReadOnlyList<SqlServerParameter> parameters)
+    {
+        foreach (var parameter in parameters)
+        {
+            var sqlParameter = command.Parameters.Add(parameter.Name, parameter.Type);
+            if (parameter.Size > 0)
+            {
+                sqlParameter.Size = parameter.Size;
+            }
+
+            if (parameter.Precision > 0)
+            {
+                sqlParameter.Precision = parameter.Precision;
+                sqlParameter.Scale = parameter.Scale;
+            }
+
+            sqlParameter.Value = parameter.Value ?? DBNull.Value;
+        }
+    }
+
+    private static object? ReadValue(object value, CanonicalScalarType type) => type switch
+    {
+        CanonicalScalarType.Binary => value is byte[] bytes ? bytes : Convert.FromBase64String(Convert.ToString(value, CultureInfo.InvariantCulture)!),
+        CanonicalScalarType.Guid => value is Guid guid ? guid : Guid.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!),
+        CanonicalScalarType.DateTime => value is DateTime dateTime ? dateTime : DateTime.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
+        CanonicalScalarType.DateTimeOffset => value is DateTimeOffset offset ? offset : DateTimeOffset.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
+        CanonicalScalarType.Date => value is DateTime date ? date.Date : DateTime.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture).Date,
+        CanonicalScalarType.Time => value is TimeSpan time ? time : TimeSpan.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
+        CanonicalScalarType.Json => value is string json ? json : Convert.ToString(value, CultureInfo.InvariantCulture),
+        _ => value,
+    };
+
+    private static long EstimateBytes(object? value) => value switch
+    {
+        null => 4,
+        string text => 8 + (text.Length * 2L),
+        byte[] bytes => 8 + bytes.Length,
+        _ => 16,
+    };
+}
