@@ -1,0 +1,397 @@
+using System.Data;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using TheSqlODataMcp.Core.Catalog;
+using TheSqlODataMcp.Core.Cqm;
+
+namespace TheSqlODataMcp.SqlServer;
+
+public sealed class SqlServerCompilationException(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+}
+
+public sealed record SqlServerParameter(string Name, SqlDbType Type, object? Value, int Size = -1, byte Precision = 0, byte Scale = 0);
+
+public sealed class CompiledQuery
+{
+    internal CompiledQuery(string sql, IReadOnlyList<SqlServerParameter> parameters, string? countSql)
+    {
+        Sql = sql;
+        Parameters = parameters;
+        CountSql = countSql;
+    }
+
+    public string Sql { get; }
+
+    public IReadOnlyList<SqlServerParameter> Parameters { get; }
+
+    /// <summary>An optional separate controlled count query; null when the caller did not request it.</summary>
+    public string? CountSql { get; }
+}
+
+/// <summary>
+/// Compiles a <see cref="CqmPlan"/> into exactly one parameterized SQL Server <c>SELECT</c>. Identifiers come
+/// only from the bound catalog; every literal becomes a typed parameter. Count is a separate controlled query.
+/// </summary>
+public sealed class SqlServerQueryCompiler
+{
+    public static CompiledQuery Compile(CqmPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var context = new CompileContext(plan);
+        var sql = BuildSelect(context, forCount: false);
+        var countSql = plan.Query.IncludeTotalCount ? BuildCount(context) : null;
+        return new CompiledQuery(sql, context.Parameters, countSql);
+    }
+
+    private static string BuildSelect(CompileContext context, bool forCount)
+    {
+        var query = context.Plan.Query;
+        var builder = new StringBuilder();
+        builder.Append("SELECT ");
+        if (query.Distinct)
+        {
+            builder.Append("DISTINCT ");
+        }
+
+        builder.Append(string.Join(", ", context.Plan.Columns.Select(column =>
+            $"{context.Expression(column.Expression)} AS {Quote(column.Alias)}")));
+
+        builder.Append(" FROM ").Append(CompileContext.Source(query.From));
+        for (var index = 0; index < query.Joins.Count; index++)
+        {
+            var join = query.Joins[index];
+            var source = context.Plan.Bound.Sources[index + 1];
+            builder.Append(join.Type == CqmJoinType.Inner ? " INNER JOIN " : " LEFT JOIN ");
+            builder.Append(CompileContext.Source(join.Source)).Append(" ON ");
+            if (join.On is not null)
+            {
+                builder.Append(context.Expression(join.On));
+            }
+            else
+            {
+                builder.Append(context.RelationshipCondition(index, source));
+            }
+        }
+
+        if (query.Where is not null)
+        {
+            builder.Append(" WHERE ").Append(context.Expression(query.Where));
+        }
+
+        if (query.GroupBy.Count > 0)
+        {
+            builder.Append(" GROUP BY ").Append(string.Join(", ", query.GroupBy.Select(context.Expression)));
+        }
+
+        if (query.Having is not null)
+        {
+            builder.Append(" HAVING ").Append(context.Expression(query.Having));
+        }
+
+        if (!forCount)
+        {
+            builder.Append(context.OrderByClause());
+            if (query.Page.Offset > 0 || query.Page.Limit > 0)
+            {
+                var offset = context.AddParameter(query.Page.Offset, SqlDbType.Int);
+                var limit = context.AddParameter(query.Page.Limit, SqlDbType.Int);
+                builder.Append(" OFFSET ").Append(offset).Append(" ROWS FETCH NEXT ").Append(limit).Append(" ROWS ONLY");
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static string BuildCount(CompileContext context)
+    {
+        var inner = BuildSelect(context, forCount: true);
+        return $"SELECT COUNT_BIG(*) FROM ({inner}) AS {Quote("countSource")}";
+    }
+
+    private sealed class CompileContext(CqmPlan plan)
+    {
+        private readonly List<SqlServerParameter> parameters = [];
+
+        public CqmPlan Plan { get; } = plan;
+
+        public IReadOnlyList<SqlServerParameter> Parameters => parameters;
+
+        public static string Source(CqmEntitySource source)
+        {
+            var separator = source.Entity.IndexOf('.', StringComparison.Ordinal);
+            var schema = source.Entity[..separator];
+            var objectName = source.Entity[(separator + 1)..];
+            return $"{Quote(schema)}.{Quote(objectName)} AS {Quote(source.Alias)}";
+        }
+
+        public string Expression(CqmExpression expression) => expression switch
+        {
+            CqmFieldExpression field => Field(field),
+            CqmLiteralExpression literal => AddLiteral(literal),
+            CqmAliasExpression alias => AliasExpression(alias),
+            CqmOperatorExpression op => Operator(op),
+            CqmFunctionExpression function => Function(function),
+            CqmAggregateExpression aggregate => Aggregate(aggregate),
+            _ => throw new SqlServerCompilationException("compile.expressionUnsupported", "The expression form is not supported."),
+        };
+
+        private string AliasExpression(CqmAliasExpression alias)
+        {
+            var item = Plan.Query.Select.FirstOrDefault(candidate => string.Equals(candidate.Alias, alias.Alias, StringComparison.Ordinal));
+            return item is null
+                ? throw new SqlServerCompilationException("compile.aliasNotFound", $"The alias '{alias.Alias}' does not name a select output.")
+                : Expression(item.Expression);
+        }
+
+        private static string Field(CqmFieldExpression field)
+        {
+            var separator = field.Field.IndexOf('.', StringComparison.Ordinal);
+            var alias = field.Field[..separator];
+            var name = field.Field[(separator + 1)..];
+            return $"{Quote(alias)}.{Quote(name)}";
+        }
+
+        private string Operator(CqmOperatorExpression op)
+        {
+            var arguments = op.Arguments.Select(Expression).ToArray();
+            return op.Operator switch
+            {
+                CqmOperator.And => $"({string.Join(" AND ", arguments)})",
+                CqmOperator.Or => $"({string.Join(" OR ", arguments)})",
+                CqmOperator.Not => $"(NOT {arguments[0]})",
+                CqmOperator.Eq => $"({arguments[0]} = {arguments[1]})",
+                CqmOperator.Ne => $"({arguments[0]} <> {arguments[1]})",
+                CqmOperator.Gt => $"({arguments[0]} > {arguments[1]})",
+                CqmOperator.Ge => $"({arguments[0]} >= {arguments[1]})",
+                CqmOperator.Lt => $"({arguments[0]} < {arguments[1]})",
+                CqmOperator.Le => $"({arguments[0]} <= {arguments[1]})",
+                CqmOperator.In => $"({arguments[0]} IN ({string.Join(", ", arguments.Skip(1))}))",
+                CqmOperator.NotIn => $"({arguments[0]} NOT IN ({string.Join(", ", arguments.Skip(1))}))",
+                CqmOperator.Between => $"({arguments[0]} BETWEEN {arguments[1]} AND {arguments[2]})",
+                CqmOperator.IsNull => $"({arguments[0]} IS NULL)",
+                CqmOperator.IsNotNull => $"({arguments[0]} IS NOT NULL)",
+                CqmOperator.Contains => $"(CHARINDEX({arguments[1]}, {arguments[0]}) > 0)",
+                CqmOperator.StartsWith => $"(LEFT({arguments[0]}, LEN({arguments[1]})) = {arguments[1]})",
+                CqmOperator.EndsWith => $"(RIGHT({arguments[0]}, LEN({arguments[1]})) = {arguments[1]})",
+                CqmOperator.Add => $"({arguments[0]} + {arguments[1]})",
+                CqmOperator.Subtract => $"({arguments[0]} - {arguments[1]})",
+                CqmOperator.Multiply => $"({arguments[0]} * {arguments[1]})",
+                CqmOperator.Divide => $"({arguments[0]} / {arguments[1]})",
+                CqmOperator.Modulo => $"({arguments[0]} % {arguments[1]})",
+                CqmOperator.Negate => $"(-{arguments[0]})",
+                _ => throw new SqlServerCompilationException("compile.operatorUnsupported", $"The operator '{op.Operator}' is not supported."),
+            };
+        }
+
+        private string Function(CqmFunctionExpression function)
+        {
+            var arguments = function.Arguments.Select(Expression).ToArray();
+            return function.Function switch
+            {
+                CqmFunction.Lower => $"LOWER({arguments[0]})",
+                CqmFunction.Upper => $"UPPER({arguments[0]})",
+                CqmFunction.Trim => $"TRIM({arguments[0]})",
+                CqmFunction.Length => $"LEN({arguments[0]})",
+                CqmFunction.Concat => $"CONCAT({string.Join(", ", arguments)})",
+                CqmFunction.Substring => $"SUBSTRING({arguments[0]}, {arguments[1]}, {arguments[2]})",
+                CqmFunction.Year => $"YEAR({arguments[0]})",
+                CqmFunction.Month => $"MONTH({arguments[0]})",
+                CqmFunction.Day => $"DAY({arguments[0]})",
+                CqmFunction.DateTrunc => $"DATEADD({DateTruncUnit(function.Arguments[0])}, DATEDIFF({DateTruncUnit(function.Arguments[0])}, 0, {arguments[1]}), 0)",
+                CqmFunction.Round => arguments.Length == 2 ? $"ROUND({arguments[0]}, {arguments[1]})" : $"ROUND({arguments[0]}, 0)",
+                CqmFunction.Floor => $"FLOOR({arguments[0]})",
+                CqmFunction.Ceiling => $"CEILING({arguments[0]})",
+                CqmFunction.Absolute => $"ABS({arguments[0]})",
+                CqmFunction.Coalesce => $"COALESCE({string.Join(", ", arguments)})",
+                _ => throw new SqlServerCompilationException("compile.functionUnsupported", $"The function '{function.Function}' is not supported."),
+            };
+        }
+
+        private string Aggregate(CqmAggregateExpression aggregate)
+        {
+            if (aggregate.Aggregate == CqmAggregate.Count && aggregate.Expression is null)
+            {
+                return "COUNT_BIG(*)";
+            }
+
+            var argument = Expression(aggregate.Expression!);
+            var distinct = aggregate.Distinct ? "DISTINCT " : string.Empty;
+            return aggregate.Aggregate switch
+            {
+                CqmAggregate.Count => $"COUNT_BIG({distinct}{argument})",
+                CqmAggregate.Sum => IsIntegerExpression(aggregate.Expression!)
+                    ? $"SUM({distinct}CAST({argument} AS bigint))"
+                    : $"SUM({distinct}{argument})",
+                CqmAggregate.Average => IsIntegerExpression(aggregate.Expression!)
+                    ? $"AVG({distinct}CAST({argument} AS decimal(38, 19)))"
+                    : $"AVG({distinct}{argument})",
+                CqmAggregate.Minimum => $"MIN({argument})",
+                CqmAggregate.Maximum => $"MAX({argument})",
+                _ => throw new SqlServerCompilationException("compile.aggregateUnsupported", $"The aggregate '{aggregate.Aggregate}' is not supported."),
+            };
+        }
+
+        private bool IsIntegerExpression(CqmExpression expression) => expression switch
+        {
+            CqmFieldExpression field => FieldType(field) is CanonicalScalarType.Int16 or CanonicalScalarType.Int32 or CanonicalScalarType.Int64,
+            CqmLiteralExpression { Type: CanonicalScalarType.Int16 or CanonicalScalarType.Int32 or CanonicalScalarType.Int64 } => true,
+            CqmLiteralExpression { Type: null, Value.ValueKind: System.Text.Json.JsonValueKind.Number } literal
+                when literal.Value.TryGetInt64(out _) => true,
+            CqmOperatorExpression { Operator: CqmOperator.Add or CqmOperator.Subtract or CqmOperator.Multiply or CqmOperator.Divide or CqmOperator.Modulo or CqmOperator.Negate } op =>
+                op.Arguments.All(IsIntegerExpression),
+            _ => false,
+        };
+
+        private CanonicalScalarType? FieldType(CqmFieldExpression field)
+        {
+            var separator = field.Field.IndexOf('.', StringComparison.Ordinal);
+            var entity = Plan.Bound.FindEntity(field.Field[..separator]);
+            return entity?.Fields
+                .FirstOrDefault(candidate => string.Equals(candidate.Physical.Name, field.Field[(separator + 1)..], StringComparison.Ordinal))
+                ?.Physical.CanonicalType;
+        }
+
+        private static string DateTruncUnit(CqmExpression expression)
+        {
+            if (expression is not CqmLiteralExpression { Value.ValueKind: JsonValueKind.String } literal)
+            {
+                throw new SqlServerCompilationException("compile.dateTruncUnit", "dateTrunc requires a literal unit.");
+            }
+
+            var unit = literal.Value.GetString()!.ToLowerInvariant();
+            return unit switch
+            {
+                "year" => "year",
+                "quarter" => "quarter",
+                "month" => "month",
+                "week" => "week",
+                "day" => "day",
+                "hour" => "hour",
+                "minute" => "minute",
+                "second" => "second",
+                _ => throw new SqlServerCompilationException("compile.dateTruncUnit", $"The dateTrunc unit '{unit}' is not supported."),
+            };
+        }
+
+        public string RelationshipCondition(int joinIndex, BoundSource joined)
+        {
+            var relationshipName = joined.RelationshipName
+                ?? throw new SqlServerCompilationException("compile.relationshipMissing", "The join has no resolved relationship.");
+            for (var index = 0; index <= joinIndex; index++)
+            {
+                var source = Plan.Bound.Sources[index];
+                var relationship = source.Entity.Relationships.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, relationshipName, StringComparison.Ordinal)
+                    && candidate.Target.Equals(joined.Entity.Physical.Identity));
+                if (relationship is null)
+                {
+                    continue;
+                }
+
+                return string.Join(" AND ", relationship.FieldPairs.Select(pair =>
+                    $"({Quote(source.Alias)}.{Quote(pair.SourceField)} = {Quote(joined.Alias)}.{Quote(pair.TargetField)})"));
+            }
+
+            throw new SqlServerCompilationException("compile.relationshipMissing", "The resolved relationship is not present on an earlier source.");
+        }
+
+        public string OrderByClause()
+        {
+            var query = Plan.Query;
+            if (query.OrderBy.Count > 0)
+            {
+                return " ORDER BY " + string.Join(", ", query.OrderBy.Select(item =>
+                    $"{Expression(item.Expression)} {(item.Direction == CqmSortDirection.Desc ? "DESC" : "ASC")}"));
+            }
+
+            if (Plan.IsAnalytical || query.Distinct)
+            {
+                if (query.Page.Offset > 0)
+                {
+                    throw new SqlServerCompilationException(
+                        "cqm.orderRequired",
+                        "A nonzero offset requires an explicit ordering for analytical or distinct queries.");
+                }
+
+                // SQL Server 145: a DISTINCT query may only order by items in its select list, and
+                // ORDER BY (SELECT NULL) is not one of them. Ordinal 1 is always in the select list.
+                return query.Distinct ? " ORDER BY 1 ASC" : " ORDER BY (SELECT NULL)";
+            }
+
+            var root = Plan.Bound.FindEntity(query.From.Alias);
+            var keyFields = root?.EffectiveKeyFields ?? [];
+            if (keyFields.Count > 0)
+            {
+                return " ORDER BY " + string.Join(", ", keyFields.Select(field => $"{Quote(query.From.Alias)}.{Quote(field)} ASC"));
+            }
+
+            if (query.Page.Offset > 0)
+            {
+                throw new SqlServerCompilationException("cqm.orderRequired", "A nonzero offset requires an explicit ordering on a keyless source.");
+            }
+
+            return " ORDER BY (SELECT NULL)";
+        }
+
+        private string AddLiteral(CqmLiteralExpression literal)
+        {
+            var (type, value) = Literal(literal);
+            return AddParameter(value, type);
+        }
+
+        public string AddParameter(object? value, SqlDbType type)
+        {
+            var name = $"@p{parameters.Count.ToString(CultureInfo.InvariantCulture)}";
+            parameters.Add(new SqlServerParameter(name, type, value));
+            return name;
+        }
+
+        private static (SqlDbType Type, object? Value) Literal(CqmLiteralExpression literal)
+        {
+            var scalar = literal.Type ?? Infer(literal.Value);
+            if (literal.Value.ValueKind == JsonValueKind.Null)
+            {
+                return (SqlDbType.NVarChar, DBNull.Value);
+            }
+
+            return scalar switch
+            {
+                CanonicalScalarType.Boolean => (SqlDbType.Bit, literal.Value.GetBoolean()),
+                CanonicalScalarType.Int16 => (SqlDbType.SmallInt, literal.Value.GetInt16()),
+                CanonicalScalarType.Int32 => (SqlDbType.Int, literal.Value.GetInt32()),
+                CanonicalScalarType.Int64 => (SqlDbType.BigInt, literal.Value.GetInt64()),
+                CanonicalScalarType.Decimal => (SqlDbType.Decimal, literal.Value.GetDecimal()),
+                CanonicalScalarType.Double => (SqlDbType.Float, literal.Value.GetDouble()),
+                CanonicalScalarType.String => (SqlDbType.NVarChar, literal.Value.GetString()),
+                CanonicalScalarType.Guid => (SqlDbType.UniqueIdentifier, Guid.Parse(literal.Value.GetString()!)),
+                CanonicalScalarType.Date => (SqlDbType.Date, DateTime.ParseExact(literal.Value.GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                CanonicalScalarType.Time => (SqlDbType.Time, TimeSpan.Parse(literal.Value.GetString()!, CultureInfo.InvariantCulture)),
+                CanonicalScalarType.DateTime => (SqlDbType.DateTime2, DateTime.Parse(literal.Value.GetString()!, CultureInfo.InvariantCulture, DateTimeStyles.None)),
+                CanonicalScalarType.DateTimeOffset => (SqlDbType.DateTimeOffset, DateTimeOffset.Parse(literal.Value.GetString()!, CultureInfo.InvariantCulture)),
+                CanonicalScalarType.Binary => (SqlDbType.VarBinary, Convert.FromBase64String(literal.Value.GetString()!)),
+                CanonicalScalarType.Json => (SqlDbType.NVarChar, literal.Value.GetRawText()),
+                _ => (SqlDbType.NVarChar, literal.Value.GetRawText()),
+            };
+        }
+
+        private static CanonicalScalarType Infer(JsonElement value) => value.ValueKind switch
+        {
+            JsonValueKind.True or JsonValueKind.False => CanonicalScalarType.Boolean,
+            JsonValueKind.String => CanonicalScalarType.String,
+            JsonValueKind.Number when value.TryGetInt32(out _) => CanonicalScalarType.Int32,
+            JsonValueKind.Number when value.TryGetInt64(out _) => CanonicalScalarType.Int64,
+            JsonValueKind.Number when value.TryGetDecimal(out _) => CanonicalScalarType.Decimal,
+            JsonValueKind.Number => CanonicalScalarType.Double,
+            _ => CanonicalScalarType.String,
+        };
+
+        private static string Quote(string identifier) =>
+            string.Concat("[", identifier.Replace("]", "]]", StringComparison.Ordinal), "]");
+    }
+
+    private static string Quote(string identifier) =>
+        string.Concat("[", identifier.Replace("]", "]]", StringComparison.Ordinal), "]");
+}

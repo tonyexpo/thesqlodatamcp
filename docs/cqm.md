@@ -27,7 +27,8 @@ The normative contract is the strict JSON Schema at [`src/TheSqlODataMcp.Core/Cq
 ```
 
 `version`, `from`, and `page` are always required. `page` bounds returned pagination, not database work: source scans,
-joins, aggregates and total counts still require the later operational limits/resolver/compiler stages.
+joins, aggregates and total counts still consume source resources even though binding, typing, normalization,
+planning, compilation and execution are implemented.
 
 ## Expressions
 
@@ -77,15 +78,18 @@ document that the server rejects under a tighter configured budget. `literal.val
 structure, so property names inside it do not trigger the query-width limits; the global byte, token and depth
 bounds still apply.
 
-Catalog entity/field/relationship resolution, type inference, expression normalization, group-by completeness, join-priority resolution, administrator limits, and SQL compilation are later Milestone 2 slices. No CQM document can execute until those slices exist.
+Catalog entity/field/relationship resolution, type inference, expression normalization, group-by completeness,
+join-priority resolution, SQL compilation and execution are implemented in Milestone 2 (`CqmBinder`,
+`CqmTypeChecker`, `CqmNormalizer`, `CqmQueryPlanner`, `SqlServerQueryCompiler`, `SqlServerQueryExecutor`). The HTTP
+host, OAuth, backoffice and protocol adapters remain Milestone 3+; a host is still required before a caller can
+submit a CQM document over the network.
 
 ## Join shape
 
 A v1 join carries **at most one** of `on` and `relationship`. If `on` is present it wins; if `relationship` is present
-it names a catalog relationship; if both are absent the resolver must later use the one unambiguous discovered or
-configured relationship for the pair. Both present is rejected by the schema and by direct construction. The resolver
-itself, including ambiguity errors, is a later Milestone 2 slice; structural acceptance of the automatic shape does not
-mean the join is executable yet.
+it names a catalog relationship; if both are absent `CqmBinder` uses the one unambiguous discovered or configured
+relationship for the pair, and reports `cqm.relationshipAmbiguous` with the candidates otherwise. Both present is
+rejected by the schema and by direct construction. Automatic joins are executable through the compiled engine.
 
 ## Temporal literals
 
@@ -107,9 +111,10 @@ The post-fix QA (historical, in Git) confirmed automatic-join representation and
 corrections, and identified the dangling decimal separator (TS3-03). The local fix cycle closes it: every temporal
 parser now requires at least one digit after a present separator. Exact-source remote CI was green on `f16f653`;
 The 2026-11-04 independent QA (historical, in Git) and exact-source CI on `2f63e58` now accept
-ADR 0016's bounded structural slice. The [delivery plan](./backlog.md) tracks the still-unimplemented binding,
-typing, normalization, join resolution, compiler, executor and operational gates; no executable query is implied.
+ADR 0016's bounded structural slice. The [delivery plan](./backlog.md) now tracks the host, OAuth, adapters and
+release; binding, typing, normalization, join planning, compilation and execution are implemented library APIs.
 
 The previous QA (historical, in Git) found TS2-01/TS2-02; both are fixed and regression-tested.
-Structural success is still not catalog/type/operational validation: disconnected joins and expensive scans must be
-rejected by later resolver/type/limit stages; `page` only bounds returned pagination, not source work.
+Structural success is not by itself catalog/type/operational validation: `CqmBinder`, `CqmTypeChecker`, `CqmQueryPlanner`
+and the compiler reject disconnected or incompatible shapes, while timeouts and database-side budgets remain the
+administrator's responsibility; `page` only bounds returned pagination, not source work.

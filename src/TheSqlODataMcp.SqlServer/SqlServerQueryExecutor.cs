@@ -1,0 +1,365 @@
+using System.Text;
+using System.Data;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using TheSqlODataMcp.Core.Catalog;
+using TheSqlODataMcp.Core.Cqm;
+
+namespace TheSqlODataMcp.SqlServer;
+
+public sealed class SqlServerExecutionOptions
+{
+    public int TimeoutSeconds { get; init; } = 60;
+
+    public int MaxResultBytes { get; init; } = 10 * 1024 * 1024;
+
+    public int MaxConcurrentQueries { get; init; } = 8;
+
+    public int MaxRows { get; init; } = 10_000;
+}
+
+public sealed class QueryExecutionResult
+{
+    private QueryExecutionResult(QueryResultEnvelope? result, IReadOnlyList<CqmValidationError> errors)
+    {
+        Result = result;
+        Errors = errors;
+    }
+
+    public bool Succeeded => Result is not null;
+
+    public QueryResultEnvelope? Result { get; }
+
+    public IReadOnlyList<CqmValidationError> Errors { get; }
+
+    public static QueryExecutionResult Success(QueryResultEnvelope result) => new(result, []);
+
+    public static QueryExecutionResult Failure(string code, string message, string path = "$") =>
+        new(null, [new CqmValidationError(code, path, message)]);
+
+    public static QueryExecutionResult Failure(IReadOnlyList<CqmValidationError> errors) => new(null, errors);
+}
+
+/// <summary>
+/// Binds, plans, compiles, and executes one CQM query against SQL Server through a read-only ADO.NET
+/// connection. The permit is always released, cancellation and timeout are propagated, result bytes are
+/// bounded while reading, and failure messages never contain SQL, connection strings, or literal values.
+/// </summary>
+public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
+{
+    private readonly string connectionString;
+    private readonly SqlServerExecutionOptions options;
+    private readonly SemaphoreSlim permits;
+
+    public SqlServerQueryExecutor(string connectionString, SqlServerExecutionOptions options)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.TimeoutSeconds <= 0 || options.MaxResultBytes <= 0 || options.MaxConcurrentQueries <= 0 || options.MaxRows <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "Execution limits must be positive.");
+        }
+
+        this.connectionString = connectionString;
+        this.options = options;
+        permits = new SemaphoreSlim(options.MaxConcurrentQueries, options.MaxConcurrentQueries);
+    }
+
+    public void Dispose() => permits.Dispose();
+
+    public ValueTask DisposeAsync()
+    {
+        permits.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    public async Task<QueryExecutionResult> ExecuteAsync(
+        CqmQuery query,
+        ICatalogSnapshot snapshot,
+        CqmQueryLimits? queryLimits = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var bind = CqmBinder.Bind(query, snapshot, queryLimits);
+        if (!bind.Succeeded)
+        {
+            return QueryExecutionResult.Failure(bind.Errors);
+        }
+
+        var plan = CqmQueryPlanner.Plan(bind.Query!);
+        if (!plan.Succeeded)
+        {
+            return QueryExecutionResult.Failure(plan.Errors);
+        }
+
+        CompiledQuery compiled;
+        try
+        {
+            compiled = SqlServerQueryCompiler.Compile(plan.Plan!);
+        }
+        catch (SqlServerCompilationException ex)
+        {
+            return QueryExecutionResult.Failure(ex.Code, ex.Message);
+        }
+
+        try
+        {
+            await permits.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return QueryExecutionResult.Failure("execution.cancelled", "The query was cancelled.");
+        }
+
+        try
+        {
+            return await ExecuteCompiledAsync(query, snapshot, plan.Plan!, compiled, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return QueryExecutionResult.Failure("execution.cancelled", "The query was cancelled.");
+        }
+        catch (SqlException ex) when (ex.Number == -2)
+        {
+            return QueryExecutionResult.Failure("execution.timeout", "The query timed out.");
+        }
+        catch (SourceUnavailableException)
+        {
+            return QueryExecutionResult.Failure("execution.sourceUnavailable", "The reporting source is unavailable.");
+        }
+        catch (SqlException ex) when (ex.Number is 2 or 53 or 4060 or 18456 or -1 or 10060 or 10061 or 11001 or 40613)
+        {
+            return QueryExecutionResult.Failure("execution.sourceUnavailable", "The reporting source is unavailable.");
+        }
+        catch (SqlException)
+        {
+            return QueryExecutionResult.Failure("execution.failed", "The query could not be executed.");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException or InvalidCastException or OverflowException)
+        {
+            return QueryExecutionResult.Failure("execution.failed", "The query could not be executed.");
+        }
+        finally
+        {
+            permits.Release();
+        }
+    }
+
+    private async Task<QueryExecutionResult> ExecuteCompiledAsync(
+        CqmQuery query,
+        ICatalogSnapshot snapshot,
+        CqmPlan plan,
+        CompiledQuery compiled,
+        CancellationToken cancellationToken)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        await using var connection = new SqlConnection(connectionString);
+        try
+        {
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (SqlException ex)
+        {
+            throw new SourceUnavailableException(ex);
+        }
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = compiled.Sql;
+        command.CommandType = CommandType.Text;
+        command.CommandTimeout = options.TimeoutSeconds;
+        AddParameters(command, compiled.Parameters);
+
+        long? totalCount = null;
+        if (compiled.CountSql is not null)
+        {
+            await using var countCommand = connection.CreateCommand();
+            countCommand.CommandText = compiled.CountSql;
+            countCommand.CommandType = CommandType.Text;
+            countCommand.CommandTimeout = options.TimeoutSeconds;
+            AddParameters(countCommand, compiled.Parameters);
+            totalCount = Convert.ToInt64(await countCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        }
+
+        var rows = new List<IReadOnlyList<object?>>();
+        var truncated = false;
+        var bytes = 0L;
+        await using (var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (rows.Count >= options.MaxRows || rows.Count >= query.Page.Limit)
+                {
+                    truncated = true;
+                    break;
+                }
+
+                var row = new object?[plan.Columns.Count];
+                var overBudget = false;
+                for (var index = 0; index < plan.Columns.Count; index++)
+                {
+                    if (await reader.IsDBNullAsync(index, cancellationToken).ConfigureAwait(false))
+                    {
+                        row[index] = null;
+                        bytes += 4;
+                        continue;
+                    }
+
+                    var scalar = plan.Columns[index].Type.Scalar;
+                    if (scalar is CanonicalScalarType.String or CanonicalScalarType.Json)
+                    {
+                        var read = ReadBoundedString(reader, index, options.MaxResultBytes - bytes, out overBudget);
+                        row[index] = read;
+                        bytes += EstimateBytes(read);
+                    }
+                    else if (scalar == CanonicalScalarType.Binary)
+                    {
+                        var read = ReadBoundedBytes(reader, index, options.MaxResultBytes - bytes, out overBudget);
+                        row[index] = read;
+                        bytes += EstimateBytes(read);
+                    }
+                    else
+                    {
+                        var value = ReadValue(reader.GetValue(index), scalar);
+                        row[index] = value;
+                        bytes += EstimateBytes(value);
+                    }
+
+                    if (overBudget)
+                    {
+                        truncated = true;
+                        break;
+                    }
+                }
+
+                if (overBudget)
+                {
+                    break;
+                }
+
+                rows.Add(row);
+            }
+        }
+
+        stopwatch.Stop();
+        if (truncated && rows.Count == 0)
+        {
+            return QueryExecutionResult.Failure(
+                "execution.resultTooLarge",
+                "A single result row exceeds the configured MaxResultBytes budget.");
+        }
+
+        var nextOffset = truncated || rows.Count == query.Page.Limit ? query.Page.Offset + rows.Count : (int?)null;
+        var envelope = new QueryResultEnvelope(
+            plan.Columns.Select(column => new QueryResultColumn(column.Alias, column.Type.Scalar)).ToArray(),
+            rows,
+            new QueryResultPage(query.Page.Limit, query.Page.Offset, nextOffset, truncated),
+            new QueryResultMetadata(stopwatch.ElapsedMilliseconds, PlanCatalogVersion(plan), totalCount),
+            truncated ? ["result.truncated"] : []);
+        return QueryExecutionResult.Success(envelope);
+    }
+
+    private static string PlanCatalogVersion(CqmPlan plan) => plan.Bound.Snapshot.View.Catalog.CatalogVersion;
+
+    private static void AddParameters(SqlCommand command, IReadOnlyList<SqlServerParameter> parameters)
+    {
+        foreach (var parameter in parameters)
+        {
+            var sqlParameter = command.Parameters.Add(parameter.Name, parameter.Type);
+            if (parameter.Size > 0)
+            {
+                sqlParameter.Size = parameter.Size;
+            }
+
+            if (parameter.Precision > 0)
+            {
+                sqlParameter.Precision = parameter.Precision;
+                sqlParameter.Scale = parameter.Scale;
+            }
+
+            sqlParameter.Value = parameter.Value ?? DBNull.Value;
+        }
+    }
+
+    private static string ReadBoundedString(SqlDataReader reader, int index, long remainingBytes, out bool overBudget)
+    {
+        overBudget = false;
+        var builder = new StringBuilder();
+        var bufferSize = (int)Math.Clamp(remainingBytes + 1, 1, 8192);
+        var buffer = new char[bufferSize];
+        long offset = 0;
+        while (true)
+        {
+            var read = reader.GetChars(index, offset, buffer, 0, buffer.Length);
+            if (read == 0)
+            {
+                break;
+            }
+
+            offset += read;
+            if ((offset * 2L) > remainingBytes)
+            {
+                overBudget = true;
+                break;
+            }
+
+            builder.Append(buffer, 0, (int)read);
+        }
+
+        return builder.ToString();
+    }
+
+    private static byte[] ReadBoundedBytes(SqlDataReader reader, int index, long remainingBytes, out bool overBudget)
+    {
+        overBudget = false;
+        using var stream = new MemoryStream();
+        var bufferSize = (int)Math.Clamp(remainingBytes + 1, 1, 8192);
+        var buffer = new byte[bufferSize];
+        long offset = 0;
+        while (true)
+        {
+            var read = reader.GetBytes(index, offset, buffer, 0, buffer.Length);
+            if (read == 0)
+            {
+                break;
+            }
+
+            offset += read;
+            if (offset > remainingBytes)
+            {
+                overBudget = true;
+                break;
+            }
+
+            stream.Write(buffer, 0, (int)read);
+        }
+
+        return stream.ToArray();
+    }
+
+    private static object? ReadValue(object value, CanonicalScalarType type) => type switch
+    {
+        CanonicalScalarType.Binary => value is byte[] bytes ? bytes : Convert.FromBase64String(Convert.ToString(value, CultureInfo.InvariantCulture)!),
+        CanonicalScalarType.Guid => value is Guid guid ? guid : Guid.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!),
+        CanonicalScalarType.DateTime => value is DateTime dateTime ? dateTime : DateTime.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
+        CanonicalScalarType.DateTimeOffset => value is DateTimeOffset offset ? offset : DateTimeOffset.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
+        CanonicalScalarType.Date => value is DateTime date ? date.Date : DateTime.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture).Date,
+        CanonicalScalarType.Time => value is TimeSpan time ? time : TimeSpan.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
+        CanonicalScalarType.Json => value is string json ? json : Convert.ToString(value, CultureInfo.InvariantCulture),
+        _ => value,
+    };
+
+    private static long EstimateBytes(object? value) => value switch
+    {
+        null => 4,
+        string text => 8 + (text.Length * 2L),
+        byte[] bytes => 8 + bytes.Length,
+        _ => 16,
+    };
+    private sealed class SourceUnavailableException(Exception inner) : Exception("The reporting source is unavailable.", inner)
+    {
+    }
+}

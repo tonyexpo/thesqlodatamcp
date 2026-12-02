@@ -56,6 +56,13 @@ public static class CqmValidationErrorCodes
     public const string FieldNotFound = "cqm.fieldNotFound";
     public const string RelationshipNotFound = "cqm.relationshipNotFound";
     public const string RelationshipAmbiguous = "cqm.relationshipAmbiguous";
+    public const string TypeMismatch = "cqm.typeMismatch";
+    public const string TypeUnknown = "cqm.typeUnknown";
+    public const string CapabilityUnsupported = "cqm.capabilityUnsupported";
+    public const string AnalyticalShapeInvalid = "cqm.analyticalShapeInvalid";
+    public const string GroupByIncomplete = "cqm.groupByIncomplete";
+    public const string JoinShapeInvalid = "cqm.joinShapeInvalid";
+    public const string OrderRequired = "cqm.orderRequired";
 }
 
 /// <summary>
