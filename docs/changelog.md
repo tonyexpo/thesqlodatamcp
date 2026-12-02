@@ -25,6 +25,13 @@
   dated QA reports and queues (kept in Git history); retired `main-qa` (tag `archive/main-qa-2026-11-09`).
 
 ### Added
+- S0–S4 (2026-12-02): SQL-00 support-matrix ADR 0017; mandatory `IncludedSchemas`/`ExcludedObjects` applied in SQL
+  with cross-boundary foreign-key warnings; deterministic `CatalogWarning`s and named diagnostics for skipped
+  graph/memory-optimized/external/ledger metadata; the administrator `publicGuide` through overlay, merged catalog,
+  canonical JSON/hash and `CatalogReadView`; `CatalogSnapshot`/`CqmBinder` binding from/join sources, fields, aliases
+  and relationships; `CqmQueryLimits` for page/row/width/depth budgets. QA8-01 (serialized real-SQL tests), QA8-02
+  (`Serialize(query, limits)`) and QA8-05 (boundary test now inspects internal members) are closed. Local gates:
+  408 non-SQL, 3 fixture-static, 4/4 real SQL on `sql1`.
 - SQL-01c catalog boundary test: public `Protocols`/`Web` surfaces may not expose `MergedCatalog` or
   `TechnicalCatalog`, so future adapters must resolve metadata through `CatalogReadView`.
 - Owner-requested 2026-11-04 QA/architecture checkpoint (historical, in Git) of `2f63e58`: TS3 reproductions closed, 359 full local tests + 3 fixture-static pass, exact-source CI observed; ADR 0016's structural slice independently accepted. Added [SQL-00–17 delivery plan](./backlog.md), dependencies, per-step test gates and full handoff-v1 acceptance crosswalk; no application implementation or scope expansion. The QA report, plan and tracking were then fast-forwarded from `main-qa` to `main`; that documentation checkpoint is local until pushed.

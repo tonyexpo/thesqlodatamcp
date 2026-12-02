@@ -27,7 +27,7 @@ public sealed class CatalogBoundaryTests
         var violations = new List<string>();
         foreach (var assembly in assemblies)
         {
-            foreach (var type in assembly.GetExportedTypes())
+            foreach (var type in assembly.GetTypes())
             {
                 InspectType(type, violations);
             }
@@ -51,7 +51,7 @@ public sealed class CatalogBoundaryTests
             }
         }
 
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
         foreach (var member in type.GetMembers(flags))
         {
             switch (member)
