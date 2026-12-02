@@ -24,7 +24,7 @@ supersedes the old one and a new row here. The product baseline remains [the han
 | [ADR 0006](decisions/0006-technical-catalog-core-model.md) | 2026-07-21 | Provider-neutral technical catalog core | Accepted |
 | [ADR 0007](decisions/0007-sqlserver-type-mapping.md) | 2026-07-21 | SQL Server catalog type mapping | Accepted |
 | [ADR 0008](decisions/0008-sqlserver-introspection-foundation.md) | 2026-07-22 | SQL Server introspection foundation | Accepted |
-| [ADR 0009](decisions/0009-sqlserver-relational-metadata-introspection.md) | 2026-07-23 | SQL Server relational metadata introspection | Accepted |
+| [ADR 0009](decisions/0009-sqlserver-relational-metadata-introspection.md) | 2026-07-23 | SQL Server relational metadata introspection | Accepted (FK target-exclusion behaviour superseded by ADR 0018) |
 | [ADR 0010](decisions/0010-semantic-overlay-import-validation.md) | 2026-08-17 | Semantic overlay Markdown/YAML import and validation | Accepted |
 | [ADR 0011](decisions/0011-merged-catalog.md) | 2026-08-17 | Merging the semantic overlay into the technical catalog | Accepted |
 | [ADR 0012](decisions/0012-catalog-revision-lifecycle.md) | 2026-08-22 | Catalog revision lifecycle model | Accepted |
@@ -32,6 +32,9 @@ supersedes the old one and a new row here. The product baseline remains [the han
 | [ADR 0014](decisions/0014-catalog-activation-and-bootstrap-modes.md) | 2026-09-06 | Atomic catalog activation, last-valid rollback, and bootstrap modes | Accepted |
 | [ADR 0015](decisions/0015-catalog-deserialization-and-search-index.md) | 2026-09-06 | Catalog JSON→domain deserialization and in-memory search index | Accepted |
 | [ADR 0016](decisions/0016-cqm-v1-contract.md) | 2026-10-28 | CQM v1 contract and strict structural validation | Accepted (bounded structural slice, 2026-11-04) |
+| [ADR 0017](decisions/0017-v1-support-matrix.md) | 2026-12-02 | v1 support matrix (SQL Server versions, artifacts, clients, exposure, public guide) | Accepted |
+| [ADR 0018](decisions/0018-catalog-exposure-diagnostics-public-guide.md) | 2026-12-02 | Catalog exposure options, named diagnostics, and the public guide | Accepted (2026-12-02) |
+| [ADR 0019](decisions/0019-cqm-binding-snapshot-and-limits.md) | 2026-12-02 | CQM binding, snapshot isolation, and query limits | Accepted (2026-12-02) |
 
 ## Pending owner decisions
 

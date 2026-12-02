@@ -26,7 +26,8 @@ public sealed class MergedCatalog
         string? title = null,
         string? description = null,
         IEnumerable<SemanticOverlayWarning>? warnings = null,
-        string? markdown = null)
+        string? markdown = null,
+        string? publicGuide = null)
     {
         CatalogVersion = TechnicalCatalog.RequireIdentifier(catalogVersion, nameof(catalogVersion));
         Provider = TechnicalCatalog.RequireIdentifier(provider, nameof(provider));
@@ -37,6 +38,7 @@ public sealed class MergedCatalog
         Description = description;
         this.warnings = CopyWarnings(warnings ?? [], nameof(warnings));
         Markdown = markdown;
+        PublicGuide = publicGuide;
     }
 
     /// <summary>The technical catalog version this merge was produced from.</summary>
@@ -59,6 +61,9 @@ public sealed class MergedCatalog
 
     /// <summary>The overlay's opaque Markdown narrative, or null when <see cref="Configured"/> is false.</summary>
     public string? Markdown { get; }
+
+    /// <summary>The administrator-authored public guide, or null when absent.</summary>
+    public string? PublicGuide { get; }
 
     /// <summary>The overlay's warnings, or empty when <see cref="Configured"/> is false.</summary>
     public IReadOnlyList<SemanticOverlayWarning> Warnings => warnings;

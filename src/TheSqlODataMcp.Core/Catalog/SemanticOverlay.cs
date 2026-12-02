@@ -20,7 +20,8 @@ public sealed class SemanticOverlay
         string? title = null,
         string? description = null,
         IEnumerable<SemanticOverlayWarning>? warnings = null,
-        string? markdown = null)
+        string? markdown = null,
+        string? publicGuide = null)
     {
         CatalogVersion = TechnicalCatalog.RequireIdentifier(catalogVersion, nameof(catalogVersion));
         this.entities = TechnicalCatalog.CopyDistinct(entities, static entity => entity.Source, nameof(entities));
@@ -29,6 +30,7 @@ public sealed class SemanticOverlay
         Description = description;
         this.warnings = CopyWarnings(warnings ?? [], nameof(warnings));
         Markdown = markdown ?? string.Empty;
+        PublicGuide = publicGuide;
     }
 
     public string CatalogVersion { get; }
@@ -48,6 +50,12 @@ public sealed class SemanticOverlay
     /// and is never parsed into structured rules.
     /// </summary>
     public string Markdown { get; }
+
+    /// <summary>
+    /// The administrator-authored public guide returned by <c>get_reporting_guide</c>. Null when absent;
+    /// the catalog-level narrative and warnings stay internal.
+    /// </summary>
+    public string? PublicGuide { get; }
 
     private static ReadOnlyCollection<SemanticOverlayWarning> CopyWarnings(IEnumerable<SemanticOverlayWarning> warnings, string parameterName)
     {

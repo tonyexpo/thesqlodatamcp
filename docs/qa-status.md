@@ -12,21 +12,31 @@ earlier dated reports are in Git history.
 | CQM structural slice (ADR 0016) | `2f63e58` | PASS | 359 tests incl. 2 real SQL integration; exact-source CI. |
 | Phase A (SQL-A1…A4) | checkpoint A (`85d7eca` + docs) | PASS with findings | Returned SQL7-01 (medium) and SQL7-02/03/04 (low), all fixed in `89bbcef`. |
 | Phase A′ (SQL7-01…04, SQL-A5, SQL-A6a) and SQL-01c | `d51c117` | **PASS_WITH_MINORS** | QA0 2026-11-30: 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized; no P0/P1; QA8-01…05 deferred. |
+| S0–S4 (SQL-00, SQL-01a/01b/01d/02a–02d) | `c8ca871` | **PASS_WITH_MINORS** | Q1 2026-12-02: 408 non-SQL, 3 fixture-static, 4/4 real SQL; Q1-01…06 recorded and fixed in `a52b932`. |
+| Q1 fixes | `9e92ca8` | **PASS_WITH_MINORS** | Q1b 2026-12-02: 411 non-SQL, 64 probe assertions, 4/4 real SQL; all six fixes confirmed; Q1b-01/02 (P3 docs/test) closed after the round. |
 
 ## Open and deferred findings
 
 | ID | Severity | Origin / SHA | Description | Target step | State |
 | --- | --- | --- | --- | --- | --- |
-| TS-02 | P1 | QA 2026-11-02 / `dbe98fb` | `IncludedSchemas`/`ExcludedObjects` must be SQL-side introspector options with cross-boundary FK behaviour and startup validation. | SQL-01a | OPEN (planned gate) |
+| TS-02 | P1 | QA 2026-11-02 / `dbe98fb` | `IncludedSchemas`/`ExcludedObjects` SQL-side options, cross-boundary FK behaviour and startup validation. | — | FIXED in S1 |
 | TS-06 | P1 | QA 2026-11-02 / `dbe98fb` | Proxy trust list, empty-admin-token denial, MCP Origin policy, startup validation. | SQL-07 | OPEN (planned gate) |
 | TS-01 wiring | P1 | QA 2026-11-02 / `dbe98fb` | `CatalogReadView` must back every public catalog/query surface. | SQL-08/12/13 | OPEN (boundary enforced by SQL-01c) |
-| TS-05 | P2 | QA 2026-11-02 / `dbe98fb` | Unusual metadata diagnostics and named warnings. | SQL-01b | DEFERRED |
+| TS-05 | P2 | QA 2026-11-02 / `dbe98fb` | Unusual metadata diagnostics and named warnings. | — | FIXED in S1 |
 | REL-NAME | P2 | ADR 0011 audit 2026-08-22 | Overlay vs FK relationship name collision needs a rule. | SQL-04 | DEFERRED |
 | ADR-0014-LIM | P2 | ADR 0014 | Unbounded active-revision materialization; single-caller bootstrap. | SQL-07 | DEFERRED |
 | DCR | P2 | ADR 0003 spike | No RFC 7591 registration in OpenIddict; needs a bounded, tested endpoint. | SQL-10 | DEFERRED |
 | TS-08/09/10 | P3 | QA 2026-11-02 / `dbe98fb` | Ordinal hash policy, dotted identifiers, supply-chain automation. | SQL-15 | DEFERRED |
-| QA8-01 | P2 | QA0 2026-11-30 / `d51c117` | External-server mode runs the two real-SQL test classes in parallel against the fixed `TheSqlODataMcp_TestCatalog`; one drops the other's database. Fix in M2 preparation (S0) before relying on the local SQL gate. | SQL-01a (S0) | DEFERRED |
-| QA8-02 | P2 | QA0 2026-11-30 / `d51c117` | `CqmJson.Serialize` keeps the 64-level writer, so a query accepted with `MaxJsonDepth > 64` cannot round-trip. No production caller yet. | SQL-01a | DEFERRED |
-| QA8-03 | P2 | QA0 2026-11-30 / `d51c117` | Raising `MaxJsonDepth` exposes quadratic path-string memory/time; a sub-1 MiB deep document can exhaust memory. The default depth is safe. | SQL-01a | DEFERRED |
-| QA8-04 | P3 | QA0 2026-11-30 / `d51c117` | ADR 0016 says CQM schema evaluation is serialized with a lock; the implementation uses a per-thread schema. Behaviour is safe; the wording is stale. | SQL-01a | DEFERRED |
-| QA8-05 | P3 | QA0 2026-11-30 / `d51c117` | `CatalogBoundaryTests` inspects only exported/public members; an internal reference to `MergedCatalog`/`TechnicalCatalog` would not be caught. No such reference exists today. | SQL-01a | DEFERRED |
+| QA8-01 | P2 | QA0 2026-11-30 / `d51c117` | External-server mode ran the two real-SQL test classes in parallel against the fixed test database. | — | FIXED in S0 (non-parallel collection) |
+| QA8-02 | P2 | QA0 2026-11-30 / `d51c117` | `CqmJson.Serialize` kept the 64-level writer, so a query accepted with `MaxJsonDepth > 64` could not round-trip. | — | FIXED in S4 (`Serialize(query, limits)` overload and regression test) |
+| QA8-03 | P2 | QA0 2026-11-30 / `d51c117` | Raising `MaxJsonDepth` exposes quadratic path-string memory/time; a sub-1 MiB deep document can exhaust memory. The default depth is safe. | SQL-07 | DEFERRED — only a host-configured depth above the default triggers it |
+| QA8-04 | P3 | QA0 2026-11-30 / `d51c117` | ADR 0016 says CQM schema evaluation is serialized with a lock; the implementation uses a per-thread schema. Behaviour is safe; the wording is stale. | SQL-15 | DEFERRED — documentation hardening |
+| QA8-05 | P3 | QA0 2026-11-30 / `d51c117` | `CatalogBoundaryTests` inspected only exported/public members. | — | FIXED in S4 (internal members now inspected) |
+| Q1-01 | P2 | Q1 2026-12-02 / `c8ca871` | FK-exclusion warnings repeated hidden target names into the persisted technical-catalog JSON, contradicting ADR 0017 item 4. | — | FIXED in `a52b932` (masked message + serializer assertion) |
+| Q1-02 | P3 | Q1 2026-12-02 / `c8ca871` | Structural alias/field errors stopped at the expression path, not `.field`/`.alias`. | — | FIXED in `a52b932` (leaf-exact paths) |
+| Q1-03 | P3 | Q1 2026-12-02 / `c8ca871` | Some defensive projection failures did not name `schema.object`. | — | FIXED in `a52b932` (named wrapper) |
+| Q1-04 | P3 | Q1 2026-12-02 / `c8ca871` | TS-02/TS-05 docs, ADR 0009 supersession and SQL-00 state were inconsistent. | — | FIXED in `a52b932` (docs realigned) |
+| Q1-05 | P3 | Q1 2026-12-02 / `c8ca871` | `CqmQueryLimits.DefaultPageSize` was never used. | — | FIXED in `a52b932` (removed) |
+| Q1-06 | P3 | Q1 2026-12-02 / `c8ca871` | Checkpoint C table-driven name coverage was only separate facts. | — | FIXED in `a52b932` (Theory table added) |
+| Q1b-01 | P3 | Q1b 2026-12-02 / `9e92ca8` | ADR 0018/0019 bodies still said "pending Q1" while the status was Accepted. | — | FIXED (acceptance text updated) |
+| Q1b-02 | P3 | Q1b 2026-12-02 / `9e92ca8` | The named projection error had no automated regression assertion. | — | FIXED (unit test asserts the entity name) |

@@ -29,6 +29,7 @@ namespace TheSqlODataMcp.IntegrationTests;
 /// against the real SQL-Server-introspected <see cref="TechnicalCatalog"/>, proving the previously active
 /// revision survives the failure untouched and a subsequent valid rebuild recovers.
 /// </summary>
+[Collection(SqlServerIntegrationTestGroup.Name)]
 public sealed class CatalogPipelineIntegrationTests
 {
     private static readonly DateTimeOffset FixedCreatedAt = new(2026, 9, 7, 12, 0, 0, TimeSpan.Zero);
@@ -94,7 +95,7 @@ public sealed class CatalogPipelineIntegrationTests
         try
         {
             await sqlServerFixture.BootstrapAsync(timeout.Token);
-            var introspector = new SqlServerCatalogIntrospector(sqlServerFixture.CatalogConnectionString);
+            var introspector = new SqlServerCatalogIntrospector(sqlServerFixture.CatalogConnectionString, new SqlServerCatalogIntrospectionOptions(SqlServerReportingCatalogFixture.AllSchemas));
             var technicalCatalog = await introspector.IntrospectAsync(timeout.Token);
 
             var importResult = SemanticOverlayImporter.ImportMarkdownWithFrontMatter(CustomersOverlayMarkdown, technicalCatalog);

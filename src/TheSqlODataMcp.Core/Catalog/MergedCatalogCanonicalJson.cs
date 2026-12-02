@@ -33,6 +33,10 @@ public static class MergedCatalogCanonicalJson
             WriteOptionalString(writer, "title", catalog.Title);
             WriteOptionalString(writer, "description", catalog.Description);
             WriteOptionalString(writer, "markdown", catalog.Markdown);
+            if (catalog.PublicGuide is not null)
+            {
+                WriteOptionalString(writer, "publicGuide", catalog.PublicGuide);
+            }
 
             writer.WritePropertyName("warnings");
             writer.WriteStartArray();
@@ -117,7 +121,8 @@ public static class MergedCatalogCanonicalJson
             dto.Title,
             dto.Description,
             dto.Warnings.Select(warning => new SemanticOverlayWarning(warning.Title, warning.Content)),
-            dto.Markdown);
+            dto.Markdown,
+            dto.PublicGuide);
     }
 
     private static MergedEntity ToEntity(EntityDto dto, Dictionary<PhysicalObjectIdentity, TechnicalEntity> physicalByIdentity)
@@ -185,6 +190,7 @@ public static class MergedCatalogCanonicalJson
         string? Title,
         string? Description,
         string? Markdown,
+        string? PublicGuide,
         WarningDto[] Warnings,
         EntityDto[] Entities);
 

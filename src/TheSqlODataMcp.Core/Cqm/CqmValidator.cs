@@ -147,14 +147,14 @@ public static class CqmValidator
                 {
                     errors.Add(new CqmValidationError(
                         CqmValidationErrorCodes.AliasReferenceNotAllowed,
-                        path,
+                        string.Concat(path, ".alias"),
                         $"The alias reference '{alias.Alias}' is not allowed in this position."));
                 }
                 else if (!selectAliases.Contains(alias.Alias))
                 {
                     errors.Add(new CqmValidationError(
                         CqmValidationErrorCodes.AliasReferenceNotFound,
-                        path,
+                        string.Concat(path, ".alias"),
                         $"The alias reference '{alias.Alias}' does not resolve to a selected alias."));
                 }
 
@@ -291,7 +291,7 @@ public static class CqmValidator
         {
             errors.Add(new CqmValidationError(
                 CqmValidationErrorCodes.FieldReferenceInvalid,
-                path,
+                string.Concat(path, ".field"),
                 $"The field reference '{field}' must use alias.field form."));
             return;
         }
@@ -301,7 +301,7 @@ public static class CqmValidator
         {
             errors.Add(new CqmValidationError(
                 CqmValidationErrorCodes.UnknownAlias,
-                path,
+                string.Concat(path, ".field"),
                 $"The field reference '{field}' uses the unknown source alias '{alias}'."));
         }
     }

@@ -181,7 +181,8 @@ public static class CatalogMerger
             overlay?.Title,
             overlay?.Description,
             overlay?.Warnings,
-            overlay?.Markdown);
+            overlay?.Markdown,
+            overlay?.PublicGuide);
     }
 
     private static MergedEntity BuildEntity(TechnicalEntity physicalEntity, SemanticOverlayEntity? overlayEntity)

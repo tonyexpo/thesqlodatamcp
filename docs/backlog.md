@@ -24,7 +24,7 @@ TS-09 (dotted schema names) stay triaged debt unless a real database needs them.
 
 Milestones 0 (rebaseline) and 1 (catalog foundation) are done; see *Done* below.
 
-### SQL-00 — v1 support matrix · `PLANNED` (decisions approved)
+### SQL-00 — v1 support matrix · `DONE` (ADR 0017)
 Approved by the owner on 2026-11-30 with the recommended defaults; record them as one ADR ("v1 support matrix")
 in M2 preparation (S0).
 1. Supported SQL Server versions for the source: *2019, 2022, 2025; the local `sql1` instance is the test target, its version is recorded in S0.*
@@ -138,14 +138,12 @@ None pending (Milestone 2 has no owner-only checks).
 | Phase A / A′ | SQL-A1–A4 input boundaries (request guard, linear expression validation, per-thread schemas, overlay crash safety); SQL7-01…04 fixes; SQL-A5 child-process probes; SQL-A6a bounded error lists. |
 | SQL-01c | Public catalog boundary test (`CatalogBoundaryTests`). |
 | QA0 2026-11-30 | Phase A′ + SQL-01c independently reviewed on `d51c117`: PASS_WITH_MINORS, no P0/P1; 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized. |
+| S0–S4 2026-12-02 | SQL-00 support-matrix ADR; SQL-01a/01b exposure filters and diagnostics; SQL-01d public guide; SQL-02a–02d snapshot binding and limits. Local gates: 412 non-SQL, 3 fixture-static, 4/4 real SQL; QA8-01/02/05 and Q1-01…06 closed. Q1 verdict PASS_WITH_MINORS. |
 
 ## Carried over
 
 Open deferred findings only, under the step that must handle them first: ID · severity · origin · SHA · description.
 
-- **SQL-01a:** TS-02 · P1 · QA 2026-11-02 · `dbe98fb` · `IncludedSchemas`/`ExcludedObjects` must be SQL-side introspector
-  options with defined cross-boundary FK behaviour, validated at startup, before any public catalog/query hosting.
-- **SQL-01b:** TS-05 · P2 · QA 2026-11-02 · `dbe98fb` · unusual metadata diagnostics (see SQL-01b).
 - **SQL-07:** TS-06 · P1 · QA 2026-11-02 · `dbe98fb` · proxy trust list, empty admin token denial, MCP Origin policy and
   startup validation before host/OAuth/admin acceptance.
 - **SQL-08/12/13:** TS-01 wiring · P1 · QA 2026-11-02 · `dbe98fb` · wire `CatalogReadView` into every public catalog and
@@ -158,13 +156,7 @@ Open deferred findings only, under the step that must handle them first: ID · s
   and security-test a bounded registration endpoint (redirect URI, client type, rate, resource validation).
 - **SQL-15:** TS-08/09/10 · P3 · QA 2026-11-02 · `dbe98fb` · ordinal hash policy, dotted identifiers, supply-chain
   automation — triaged design debt, reopen only on real evidence.
-- **SQL-01a:** QA8-01 · P2 · QA0 2026-11-30 · `d51c117` · external-server real-SQL tests race on the fixed database;
-  serialize the two classes or isolate their database in M2 preparation (S0) before using the local SQL gate.
-- **SQL-01a:** QA8-02 · P2 · QA0 2026-11-30 · `d51c117` · `CqmJson.Serialize` ignores a configured
-  `MaxJsonDepth > 64`, so an accepted query cannot round-trip.
-- **SQL-01a:** QA8-03 · P2 · QA0 2026-11-30 · `d51c117` · raising `MaxJsonDepth` exposes quadratic path-string
-  memory/time; the default depth is safe.
-- **SQL-01a:** QA8-04 · P3 · QA0 2026-11-30 · `d51c117` · ADR 0016's lock wording is stale; the implementation uses
-  a per-thread schema.
-- **SQL-01a:** QA8-05 · P3 · QA0 2026-11-30 · `d51c117` · the SQL-01c boundary test only inspects exported/public
-  members, so an internal reference would escape it.
+- **SQL-07:** QA8-03 · P2 · QA0 2026-11-30 · `d51c117` · raising `MaxJsonDepth` exposes quadratic path-string
+  memory/time; the default is safe, so bound the configured depth at the host boundary.
+- **SQL-15:** QA8-04 · P3 · QA0 2026-11-30 · `d51c117` · ADR 0016's lock wording is stale; the implementation uses
+  a per-thread schema. Correct during hardening.

@@ -22,10 +22,10 @@ public static class CqmJson
     /// <summary>The schema/contract version.</summary>
     public static string SchemaVersion => CqmSchema.Version;
 
-    public static string Serialize(CqmQuery query)
+    public static string Serialize(CqmQuery query, CqmLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return JsonSerializer.Serialize(query, SerializerOptions);
+        return JsonSerializer.Serialize(query, limits is null ? SerializerOptions : SerializerOptionsFor(limits));
     }
 
     public static CqmParseResult Deserialize(string json) => Deserialize(json, CqmLimits.Default);

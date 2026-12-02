@@ -51,6 +51,11 @@ public static class CqmValidationErrorCodes
     public const string JoinConditionMissingSourceAlias = "cqm.joinConditionMissingSourceAlias";
     public const string DivisionByZero = "cqm.divisionByZero";
     public const string LiteralTypeInvalid = "cqm.literalTypeInvalid";
+    public const string EntityReferenceInvalid = "cqm.entityReferenceInvalid";
+    public const string EntityNotFound = "cqm.entityNotFound";
+    public const string FieldNotFound = "cqm.fieldNotFound";
+    public const string RelationshipNotFound = "cqm.relationshipNotFound";
+    public const string RelationshipAmbiguous = "cqm.relationshipAmbiguous";
 }
 
 /// <summary>

@@ -8,8 +8,13 @@ namespace TheSqlODataMcp.Core.Catalog;
 public sealed class TechnicalCatalog
 {
     private readonly IReadOnlyList<TechnicalEntity> entities;
+    private readonly IReadOnlyList<CatalogWarning> warnings;
 
-    public TechnicalCatalog(string catalogVersion, string provider, IEnumerable<TechnicalEntity> entities)
+    public TechnicalCatalog(
+        string catalogVersion,
+        string provider,
+        IEnumerable<TechnicalEntity> entities,
+        IEnumerable<CatalogWarning>? warnings = null)
     {
         CatalogVersion = RequireIdentifier(catalogVersion, nameof(catalogVersion));
         Provider = RequireIdentifier(provider, nameof(provider));
@@ -18,6 +23,7 @@ public sealed class TechnicalCatalog
             entity => entity.Identity,
             nameof(entities),
             PhysicalObjectIdentityComparer.Instance);
+        this.warnings = CopyWarnings(warnings ?? [], nameof(warnings));
     }
 
     public string CatalogVersion { get; }
@@ -25,6 +31,9 @@ public sealed class TechnicalCatalog
     public string Provider { get; }
 
     public IReadOnlyList<TechnicalEntity> Entities => entities;
+
+    /// <summary>Provider diagnostics that did not prevent the catalog from being built.</summary>
+    public IReadOnlyList<CatalogWarning> Warnings => warnings;
 
     internal static string RequireIdentifier(string value, string parameterName)
     {
@@ -58,6 +67,42 @@ public sealed class TechnicalCatalog
         }
 
         return new ReadOnlyCollection<T>(copy);
+    }
+
+    private static ReadOnlyCollection<CatalogWarning> CopyWarnings(
+        IEnumerable<CatalogWarning> warnings,
+        string parameterName)
+    {
+        ArgumentNullException.ThrowIfNull(warnings, parameterName);
+        var copy = warnings.ToArray();
+        if (copy.Any(static warning => warning is null))
+        {
+            throw new ArgumentException("Collections cannot contain null values.", parameterName);
+        }
+
+        Array.Sort(copy, static (left, right) =>
+        {
+            var code = string.CompareOrdinal(left.Code, right.Code);
+            if (code != 0)
+            {
+                return code;
+            }
+
+            var subject = string.CompareOrdinal(left.Subject, right.Subject);
+            return subject != 0 ? subject : string.CompareOrdinal(left.Message, right.Message);
+        });
+
+        for (var index = 1; index < copy.Length; index++)
+        {
+            if (string.Equals(copy[index - 1].Code, copy[index].Code, StringComparison.Ordinal)
+                && string.Equals(copy[index - 1].Subject, copy[index].Subject, StringComparison.Ordinal)
+                && string.Equals(copy[index - 1].Message, copy[index].Message, StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Catalog warnings cannot be duplicated.", parameterName);
+            }
+        }
+
+        return new ReadOnlyCollection<CatalogWarning>(copy);
     }
 
     private sealed class PhysicalObjectIdentityComparer : IEqualityComparer<PhysicalObjectIdentity>
