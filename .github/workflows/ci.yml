@@ -1,8 +1,10 @@
 name: CI
 
+# Manual-only by owner decision D-03 (2026-12-02): GitHub Actions minutes are exhausted, so this
+# workflow no longer runs on push or pull_request. Local adversarial gates are the oracle; the owner
+# runs this workflow on request only.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read

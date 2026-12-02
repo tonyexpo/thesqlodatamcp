@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Changed
+- GitHub Actions automatic CI disabled (2026-12-02, D-03): the owner's Actions minutes are exhausted, so
+  `.github/workflows/ci.yml` now runs only on manual `workflow_dispatch`; pushes and pull requests no longer start
+  CI or consume minutes. Local adversarial gates remain the oracle and GitHub CI runs only on owner request. PR #5
+  updated.
 - QA0 and M2 delivery (2026-11-30): independent review of `d51c117` (Phase A′ + SQL-01c) returned
   PASS_WITH_MINORS — no P0/P1, 380 non-SQL and 3 fixture-static tests, real SQL 2/2 only when serialized
   (QA8-01). QA8-01…05 are deferred in [qa-status.md](qa-status.md) and [backlog.md](backlog.md). The owner

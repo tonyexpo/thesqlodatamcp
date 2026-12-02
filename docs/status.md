@@ -1,6 +1,6 @@
 # Status — thesqlodatamcp
 
-Updated: **2026-11-30**. Source of truth for agents; [status.html](status.html) is the owner view of the same content.
+Updated: **2026-12-02**. Source of truth for agents; [status.html](status.html) is the owner view of the same content.
 Current state only; history is in [changelog.md](changelog.md).
 
 ## Current position
@@ -25,7 +25,7 @@ Current state only; history is in [changelog.md](changelog.md).
 | Formatter, Markdown links | pass | `d51c117` |
 | Fixture-static | 3 pass | `d51c117` |
 | Real SQL Server (`sql1`, external mode) | 2 pass serialized; parallel run races on the fixed DB (QA8-01) | `d51c117` |
-| GitHub Actions | not used for this range (owner decision D-02); local gates are the oracle | — |
+| GitHub Actions | automatic CI disabled (D-03): manual `workflow_dispatch` only, on owner request | — |
 
 ## Steps
 
