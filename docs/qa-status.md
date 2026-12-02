@@ -15,7 +15,7 @@ earlier dated reports are in Git history.
 | S0–S4 (SQL-00, SQL-01a/01b/01d/02a–02d) | `c8ca871` | **PASS_WITH_MINORS** | Q1 2026-12-02: 408 non-SQL, 3 fixture-static, 4/4 real SQL; Q1-01…06 recorded and fixed in `a52b932`. |
 | Q1 fixes | `9e92ca8` | **PASS_WITH_MINORS** | Q1b 2026-12-02: 411 non-SQL, 64 probe assertions, 4/4 real SQL; all six fixes confirmed; Q1b-01/02 (P3 docs/test) closed after the round. |
 | S5–S8 (SQL-03…06) | `352f0e5` | **PASS_WITH_MINORS** | Q2 FAIL on `02d21ca` (2 P1 + 8 P2/P3), Q2b FAIL (DISTINCT 145), Q2c PASS_WITH_MINORS: 433 non-SQL, 3 fixture-static, 6/6 real SQL; Q2c-03 deferred. |
-| SQL-07 (host and lifecycle) | `91d628e` | **PASS_WITH_MINORS** | Q3 FAIL on `bace3d4` (2 P1: URI-form in-memory control store accepted; flaky configuration-test gate), both fixed in `91d628e`; Q3b PASS_WITH_MINORS: 478 non-SQL (10 consecutive full runs), 3 fixture-static, 7/7 real SQL; Q3-03/05/06/07/09/10/13 and Q3b-06 deferred. |
+| SQL-07 (host and lifecycle) | `91d628e` | **PASS_WITH_MINORS** | Q3 FAIL on `bace3d4` (2 P1: URI-form in-memory control store accepted; flaky configuration-test gate), both fixed in `91d628e`; Q3b PASS_WITH_MINORS: 478 non-SQL (10 consecutive full runs), 3 fixture-static, 7/7 real SQL; Q3c delta PASS_WITH_MINORS (two P3 docs notes fixed); Q3-03/05/06/07/09/10/13 and Q3b-06 deferred. |
 
 ## Open and deferred findings
 

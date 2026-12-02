@@ -148,11 +148,11 @@
 - Removed the obsolete PoC agent-handoff and QA documents from `main` to keep the active documentation focused on the clean implementation. Their history remains available in Git.
 
 ### Known limitations
-- There is no runnable gateway quick start yet; the repository currently contains the verified solution baseline, research evidence, deterministic SQL Server fixture, Milestone 1's complete catalog foundation, and the Milestone 2 CQM v1 contract.
+- The host is runnable and exposes anonymous liveness/readiness only; there is no data surface, no OAuth and no quick start for a complete deployment yet.
 - Milestone 1 (catalog foundation) is complete: introspection, semantic overlay import/validation, merge, revision lifecycle, SQLite persistence, atomic activation/rollback/bootstrap modes, JSON deserialization, and the in-memory search index are all implemented and accepted with real CI evidence, including one end-to-end test composing the full pipeline against real SQL Server and a real SQLite control store.
-- The CQM v1 contract is structural only: it is not executable yet. Catalog resolution, type inference, expression normalization, join resolution, SQL compilation/execution, result envelopes, and operational limits remain later Milestone 2 work.
-- None of this is wired into an actual ASP.NET Core host yet — `TheSqlODataMcp.Web`'s `Program.cs` does no real startup work. Host lifecycle wiring is Milestone 3 scope.
-- CQM compilation/execution, JSON, OData, MCP, OAuth, administration, packaging, and end-to-end product paths remain pending milestones.
+- The CQM v1 contract is executable at library level: binding, type inference, normalization, planning, one-SELECT compilation, execution and the compact envelope are implemented and tested; no protocol adapter exposes them yet.
+- The ASP.NET Core host runs the startup lifecycle (SQLite migration, catalog bootstrap/activation, readiness); request-time catalog/query endpoints arrive with SQL-08 and authentication with SQL-09/10.
+- JSON, OData, MCP, OAuth, administration, packaging, and end-to-end product paths remain pending milestones.
 
 ## [v0.6.0 - MCP Server Hosting Attempt]
 
