@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Changed
+- SQL-07 merged as PR #8 (`a5d693b`, 2026-12-02) after Q3b/Q3c PASS_WITH_MINORS; `main` now carries the runnable
+  host. SQL-08 and the rest of Milestone 3 remain blocked until the owner explicitly authorizes them.
 - GitHub Actions automatic CI disabled (2026-12-02, D-03): the owner's Actions minutes are exhausted, so
   `.github/workflows/ci.yml` now runs only on manual `workflow_dispatch`; pushes and pull requests no longer start
   CI or consume minutes. Local adversarial gates remain the oracle and GitHub CI runs only on owner request. PR #5
