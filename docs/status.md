@@ -8,13 +8,13 @@ Current state only; history is in [changelog.md](changelog.md).
 | Item | Value |
 | --- | --- |
 | Milestone | 3 — Host and JSON API |
-| Last implemented work | SQL-07: host lifecycle, SQLite migration, bootstrap/readiness, TS-06 trust boundary on `dev/m3-07` |
+| Last implemented work | SQL-07: host lifecycle, SQLite migration, bootstrap/readiness, TS-06 trust boundary (merged in `a5d693b`) |
 | Pending QA | None — Q3 FAIL closed by Q3b PASS_WITH_MINORS on `91d628e` |
-| Next steps | PR-C for the owner merge; SQL-08 only after that and an explicit authorization |
-| Owner decision needed | None |
-| Authorized work | SQL-07 complete; SQL-08+ not authorized |
-| `main` on GitHub | `a91ebfe` — PR-B (M2) merge |
-| Open PRs | PR-C (SQL-07), to be opened |
+| Next steps | SQL-08 only after an explicit owner authorization; docs sync is docs-only |
+| Owner decision needed | Authorize SQL-08 (JSON/HTTP slice) |
+| Authorized work | No implementation work; SQL-08+ not authorized |
+| `main` on GitHub | `a5d693b` — PR-C #8 (SQL-07) merge |
+| Open PRs | None |
 
 ## Gates (last verified)
 
