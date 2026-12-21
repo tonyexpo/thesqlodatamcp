@@ -38,6 +38,13 @@ public static class CatalogMergeErrorCodes
     /// must be rejected here because a whitespace-only name cannot become a valid <see cref="MergedRelationship.Name"/>.
     /// </summary>
     public const string RelationshipNameInvalid = "merge.relationshipNameInvalid";
+
+    /// <summary>
+    /// An overlay relationship uses the same name as a relationship discovered from a foreign key on the same
+    /// entity (REL-NAME). A name must identify exactly one join path, so the administrator must rename the overlay
+    /// relationship; the technical catalog is never silently overridden.
+    /// </summary>
+    public const string RelationshipNameCollision = "merge.relationshipNameCollision";
 }
 
 /// <summary>

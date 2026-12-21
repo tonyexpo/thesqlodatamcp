@@ -82,7 +82,11 @@ public static class JsonApiMediaTypes
                 continue;
             }
 
-            if (quality > bestQuality || (quality == bestQuality && specific && !bestSpecific))
+            // Highest quality wins; on a tie a listed (specific) type beats a wildcard, and the vendor type beats
+            // application/json (ADR 0022).
+            if (quality > bestQuality
+                || (quality == bestQuality && specific && !bestSpecific)
+                || (quality == bestQuality && specific && bestSpecific && chosen == Query && best == Json))
             {
                 best = chosen;
                 bestQuality = quality;
