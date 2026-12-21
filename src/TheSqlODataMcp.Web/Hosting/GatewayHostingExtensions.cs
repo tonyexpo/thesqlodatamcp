@@ -12,6 +12,7 @@ using TheSqlODataMcp.SqlServer;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using TheSqlODataMcp.Persistence.Security;
 using OpenIddict.Validation.AspNetCore;
+using TheSqlODataMcp.Web.Hosting.Admin;
 using TheSqlODataMcp.Web.Hosting.OAuth;
 using TheSqlODataMcp.Web.Hosting.Security;
 
@@ -68,6 +69,7 @@ public static class GatewayHostingExtensions
         // OpenIddict's entities live in the control store (ADR 0023); the server and validation are added below (ADR 0024).
         services.AddOpenIddict().AddCore(core => core.UseEntityFrameworkCore().UseDbContext<ControlStoreDbContext>());
         services.AddGatewayOAuth();
+        services.AddGatewayAdmin();
 
         // Data Protection keys persist in the control store, encrypted with a key derived from the master secret.
         services.AddSingleton<ControlStoreXmlRepository>();

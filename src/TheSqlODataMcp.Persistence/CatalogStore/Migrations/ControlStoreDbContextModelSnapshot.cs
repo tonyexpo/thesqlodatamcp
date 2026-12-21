@@ -263,6 +263,30 @@ namespace TheSqlODataMcp.Persistence.CatalogStore.Migrations
                     b.ToTable("CatalogRevisions", (string)null);
                 });
 
+            modelBuilder.Entity("TheSqlODataMcp.Persistence.CatalogStore.StoredOverlaySource", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MarkdownText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("RevisionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("UploadedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("YamlText")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("OverlaySources", (string)null);
+                });
+
             modelBuilder.Entity("TheSqlODataMcp.Persistence.Security.StoredAdminAuditEvent", b =>
                 {
                     b.Property<long>("Id")

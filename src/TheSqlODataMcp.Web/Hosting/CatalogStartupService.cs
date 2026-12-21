@@ -115,6 +115,14 @@ public sealed class CatalogStartupService : BackgroundService
                 GatewayLog.SourceUnavailable(logger, FirstCode(result), settings.BootstrapRetrySeconds);
                 return false;
 
+            case CatalogStartupOutcome.SourceRejected:
+                readiness.ReportNotReady(
+                    string.Equals(FirstCode(result), CatalogSourceUnavailableException.LoginFailedCode, StringComparison.Ordinal)
+                        ? GatewayReadinessReasons.SourceLoginFailed
+                        : GatewayReadinessReasons.SourcePermissionDenied);
+                GatewayLog.SourceRejected(logger, FirstCode(result));
+                return true;
+
             case CatalogStartupOutcome.CatalogMissing:
                 readiness.ReportNotReady(GatewayReadinessReasons.CatalogMissing);
                 GatewayLog.CatalogMissing(logger);

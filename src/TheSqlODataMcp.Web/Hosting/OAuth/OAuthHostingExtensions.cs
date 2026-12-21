@@ -8,6 +8,7 @@ using OpenIddict.Server.AspNetCore;
 using OpenIddict.Validation;
 using OpenIddict.Validation.AspNetCore;
 using TheSqlODataMcp.Protocols.JsonApi;
+using TheSqlODataMcp.Web.Hosting.Admin;
 using TheSqlODataMcp.Web.Hosting.Security;
 
 namespace TheSqlODataMcp.Web.Hosting.OAuth;
@@ -83,6 +84,11 @@ public static class OAuthHostingExtensions
                 var client = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
                 if (HttpMethods.IsPost(context.Request.Method))
                 {
+                    if (path.StartsWithSegments(AdminAccess.LoginPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Window("admin-login:" + client, AdminAccess.LoginAttemptsPerWindow, AdminAccess.LoginWindow);
+                    }
+
                     if (path.StartsWithSegments(GatewayOAuth.AuthorizePath, StringComparison.OrdinalIgnoreCase))
                     {
                         return Window("authorize:" + client, AuthorizePostsPerWindow, TimeSpan.FromMinutes(5));
@@ -137,6 +143,12 @@ public static class OAuthHostingExtensions
                 return;
             }
 
+            if (AdminAccess.IsAdminPath(path) && !settings.AdminEnabled)
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
             if (!state.IsReady && !path.StartsWithSegments("/health", StringComparison.OrdinalIgnoreCase))
             {
                 if (path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
@@ -165,7 +177,18 @@ public static class OAuthHostingExtensions
                 }, (context.Response, GatewayOAuth.ProtectedResourceMetadataUrl(baseUrl, path)));
             }
 
-            await next(context).ConfigureAwait(false);
+            try
+            {
+                await next(context).ConfigureAwait(false);
+            }
+            catch (InvalidDataException) when (!context.Response.HasStarted)
+            {
+                // Token validation reads the form body of any POST; an oversized or over-long form is a client error,
+                // not a server fault, and must never surface as an unhandled exception.
+                context.Response.Clear();
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                context.Response.Headers.CacheControl = "no-store";
+            }
         });
 
         // The branch has its own property bag, so tell WebApplication that authentication is mounted explicitly;

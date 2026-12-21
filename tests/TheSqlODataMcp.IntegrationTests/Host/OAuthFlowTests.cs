@@ -1034,7 +1034,7 @@ public sealed partial class OAuthFlowTests
         public void Advance(TimeSpan by) => Interlocked.Add(ref offsetTicks, by.Ticks);
     }
 
-    private sealed class OAuthDirectory : IDisposable
+    internal sealed class OAuthDirectory : IDisposable
     {
         public OAuthDirectory()
         {
@@ -1058,7 +1058,7 @@ public sealed partial class OAuthFlowTests
         }
     }
 
-    private sealed record Pkce(string Verifier, string Challenge)
+    internal sealed record Pkce(string Verifier, string Challenge)
     {
         public static Pkce Create()
         {
@@ -1068,9 +1068,9 @@ public sealed partial class OAuthFlowTests
         }
     }
 
-    private sealed record AuthorizeOutcome(HttpStatusCode Status, string? Code, string? Location, string Body);
+    internal sealed record AuthorizeOutcome(HttpStatusCode Status, string? Code, string? Location, string Body);
 
-    private sealed partial class OAuthFixture : IAsyncDisposable
+    internal sealed partial class OAuthFixture : IAsyncDisposable
     {
         private readonly OAuthDirectory? ownedDirectory;
 
@@ -1092,7 +1092,8 @@ public sealed partial class OAuthFlowTests
             OAuthDirectory directory,
             Action<Dictionary<string, string?>>? configure = null,
             bool owned = false,
-            Action<IServiceCollection>? services = null)
+            Action<IServiceCollection>? services = null,
+            bool waitForReady = true)
         {
             var host = GatewayTestHost.Create(
                 directory.DatabasePath,
@@ -1111,7 +1112,10 @@ public sealed partial class OAuthFlowTests
             });
             try
             {
-                await GatewayTestHttp.WaitForReadyAsync(client, ReadyTimeout);
+                if (waitForReady)
+                {
+                    await GatewayTestHttp.WaitForReadyAsync(client, ReadyTimeout);
+                }
             }
             catch (TimeoutException exception)
             {

@@ -11,6 +11,8 @@ public static class GatewayReadinessReasons
     public const string SecurityStoreStarting = "security-store-starting";
     public const string ControlStoreUnavailable = "control-store-unavailable";
     public const string SourceUnavailable = "source-unavailable";
+    public const string SourceLoginFailed = "source-login-failed";
+    public const string SourcePermissionDenied = "source-permission-denied";
     public const string CatalogMissing = "catalog-missing";
     public const string CatalogInvalid = "catalog-invalid";
 }

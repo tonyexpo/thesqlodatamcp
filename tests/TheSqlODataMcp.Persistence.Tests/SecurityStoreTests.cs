@@ -242,6 +242,7 @@ public sealed class SecurityStoreTests
                 "OpenIddictAuthorizations",
                 "OpenIddictScopes",
                 "OpenIddictTokens",
+                "OverlaySources",
             ],
             tables);
     }

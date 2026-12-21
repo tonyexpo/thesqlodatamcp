@@ -100,4 +100,48 @@ public sealed class CatalogRevisionStore
         revision.Activate(activatedAt);
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Retention (ADR-0014-LIM): deletes every revision older than the newest <paramref name="keep"/> except the active
+    /// one and the newest succeeded one, so a prune can never remove what the gateway serves or the last-valid
+    /// fallback. Returns the number of rows deleted.
+    /// </summary>
+    public async Task<int> PruneAsync(int keep, CancellationToken cancellationToken)
+    {
+        if (keep < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(keep), "At least one revision must be kept.");
+        }
+
+        var ids = await dbContext.CatalogRevisions.AsNoTracking()
+            .Select(revision => new { revision.Id, revision.Status })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var protectedIds = new HashSet<long>(ids.OrderByDescending(revision => revision.Id).Take(keep).Select(revision => revision.Id));
+        if (ids.Where(revision => revision.Status == CatalogRevisionStatus.Succeeded).Select(revision => (long?)revision.Id).Max() is { } newestValid)
+        {
+            protectedIds.Add(newestValid);
+        }
+
+        if (await GetActiveAsync(cancellationToken).ConfigureAwait(false) is { } active)
+        {
+            protectedIds.Add(active.Id);
+        }
+
+        var doomed = ids.Where(revision => !protectedIds.Contains(revision.Id)).Select(revision => revision.Id).ToList();
+        if (doomed.Count == 0)
+        {
+            return 0;
+        }
+
+        // One bounded statement per chunk keeps the SQLite parameter count small.
+        var deleted = 0;
+        foreach (var chunk in doomed.Chunk(500))
+        {
+            deleted += await dbContext.CatalogRevisions.Where(revision => chunk.Contains(revision.Id)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return deleted;
+    }
 }

@@ -13,6 +13,8 @@ public sealed class ControlStoreDbContext(DbContextOptions<ControlStoreDbContext
 {
     public DbSet<StoredCatalogRevision> CatalogRevisions => Set<StoredCatalogRevision>();
 
+    public DbSet<StoredOverlaySource> OverlaySources => Set<StoredOverlaySource>();
+
     public DbSet<StoredApprovalToken> ApprovalTokens => Set<StoredApprovalToken>();
 
     public DbSet<StoredAdminAuditEvent> AdminAuditEvents => Set<StoredAdminAuditEvent>();
@@ -61,6 +63,13 @@ public sealed class ControlStoreDbContext(DbContextOptions<ControlStoreDbContext
             entity.Property(key => key.FriendlyName).HasMaxLength(200).IsRequired();
             entity.Property(key => key.Xml).IsRequired();
             entity.HasIndex(key => key.FriendlyName).IsUnique();
+        });
+
+        modelBuilder.Entity<StoredOverlaySource>(entity =>
+        {
+            entity.ToTable("OverlaySources");
+            entity.HasKey(source => source.Id);
+            entity.Property(source => source.MarkdownText).IsRequired();
         });
 
         modelBuilder.Entity<StoredCatalogRevision>(entity =>
