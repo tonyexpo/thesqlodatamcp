@@ -71,7 +71,6 @@ public sealed class CatalogAdministration(
     public const int MaxListedRevisions = 50;
     public const int DefaultRetainedRevisions = 20;
     public const int MinRetainedRevisions = 3;
-    public const int MaxRetainedOverlaySources = 5;
     private const int MaxReportedErrorCodes = 3;
 
     /// <summary>Introspects the source once to prove connectivity and the gateway identity. Never reports a provider message.</summary>
@@ -146,8 +145,10 @@ public sealed class CatalogAdministration(
 
         SemanticOverlay? overlay;
         string[] errors;
+        StoredOverlaySource? inForce;
         try
         {
+            inForce = await OverlaySourceLog.NewestEffectiveAsync(dbContext, cancellationToken).ConfigureAwait(false);
             (overlay, errors) = await BootstrapOverlayLoader.LoadEffectiveAsync(dbContext, bootstrapInputs, technical.Catalog!, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -161,7 +162,7 @@ public sealed class CatalogAdministration(
 
         return errors.Length > 0
             ? Rejected(errors)
-            : await BuildAndActivateAsync(technical.Catalog!, overlay, null, now, cancellationToken).ConfigureAwait(false);
+            : await BuildAndActivateAsync(technical.Catalog!, overlay, inForce, now, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -222,8 +223,17 @@ public sealed class CatalogAdministration(
                 return Failed(CatalogAdminOutcome.Rejected, "catalog.revisionNotActivatable");
             }
 
-            await store.ActivateAsync(revisionId, now, cancellationToken).ConfigureAwait(false);
-            var activated = await store.GetAsync(revisionId, cancellationToken).ConfigureAwait(false);
+            // The overlay in force follows the revision: re-log the text that built it (or a marker), atomically with the
+            // activation, so a later restart or refresh rebuilds what the operator rolled back to rather than undoing it.
+            var builtWith = await OverlaySourceLog.ForRevisionAsync(dbContext, revisionId, cancellationToken).ConfigureAwait(false);
+            await using (var transaction = await dbContext.Database.BeginTransactionAsync(CancellationToken.None).ConfigureAwait(false))
+            {
+                await store.ActivateAsync(revisionId, now, CancellationToken.None).ConfigureAwait(false);
+                await OverlaySourceLog.RecordAsync(dbContext, revisionId, builtWith, now, CancellationToken.None).ConfigureAwait(false);
+                await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            var activated = await store.GetAsync(revisionId, CancellationToken.None).ConfigureAwait(false);
             return activated is not null && TryServe(activated) is { } served
                 ? served
                 : Failed(CatalogAdminOutcome.Rejected, "catalog.revisionNotActivatable");
@@ -277,16 +287,7 @@ public sealed class CatalogAdministration(
         var store = new CatalogRevisionStore(dbContext);
         var deleted = await store.PruneAsync(retained, cancellationToken).ConfigureAwait(false);
 
-        var staleSources = await dbContext.OverlaySources.AsNoTracking()
-            .OrderByDescending(overlay => overlay.Id)
-            .Skip(MaxRetainedOverlaySources)
-            .Select(overlay => overlay.Id)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-        if (staleSources.Count > 0)
-        {
-            await dbContext.OverlaySources.Where(overlay => staleSources.Contains(overlay.Id)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        }
+        await OverlaySourceLog.DropOrphansAsync(dbContext, cancellationToken).ConfigureAwait(false);
 
         return deleted;
     }
@@ -308,22 +309,21 @@ public sealed class CatalogAdministration(
                 return Rejected(candidate.Errors.Take(MaxReportedErrorCodes).Select(static error => error.Code).ToArray());
             }
 
+            // Activation and its overlay log row commit together, and are not cancellable once the candidate is stored, so an
+            // aborted request can never leave an activated revision without the overlay that built it.
             try
             {
-                await store.ActivateAsync(id, now, cancellationToken).ConfigureAwait(false);
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+                await store.ActivateAsync(id, now, CancellationToken.None).ConfigureAwait(false);
+                await OverlaySourceLog.RecordAsync(dbContext, id, overlaySource, now, CancellationToken.None).ConfigureAwait(false);
+                await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch (CatalogActivationRejectedException)
             {
                 return Failed(CatalogAdminOutcome.Rejected, "catalog.activationRejected");
             }
 
-            if (overlaySource is not null)
-            {
-                dbContext.OverlaySources.Add(new StoredOverlaySource(overlaySource.UploadedAt, overlaySource.MarkdownText, overlaySource.YamlText, id));
-                await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            var activated = await store.GetAsync(id, cancellationToken).ConfigureAwait(false);
+            var activated = await store.GetAsync(id, CancellationToken.None).ConfigureAwait(false);
             return activated is not null && TryServe(activated) is { } served
                 ? served
                 : Failed(CatalogAdminOutcome.Rejected, "catalog.storedInvalid");
@@ -361,11 +361,7 @@ public sealed class CatalogAdministration(
 
     public async Task<string> DescribeOverlayInForceAsync(CancellationToken cancellationToken)
     {
-        var uploaded = await dbContext.OverlaySources.AsNoTracking()
-            .OrderByDescending(overlay => overlay.Id)
-            .Select(overlay => (DateTimeOffset?)overlay.UploadedAt)
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var uploaded = (await OverlaySourceLog.NewestEffectiveAsync(dbContext, cancellationToken).ConfigureAwait(false))?.UploadedAt;
         return uploaded is { } at
             ? "uploaded " + at.ToString("u", System.Globalization.CultureInfo.InvariantCulture)
             : bootstrapInputs.BootstrapMarkdownPath is not null || bootstrapInputs.BootstrapYamlPath is not null

@@ -155,6 +155,24 @@ public sealed class CatalogStartupRunner
             return Failure(CatalogStartupOutcome.RetryControlStore, "control-store.unavailable");
         }
 
+        // A revision the startup built with an uploaded overlay is logged with it, so a later rollback to it keeps that overlay.
+        if (outcome.Candidate is { Succeeded: true } built && outcome.Active is { } activated && activated.Id == built.Id
+            && (active is null || active.Id != built.Id))
+        {
+            try
+            {
+                var uploaded = await OverlaySourceLog.NewestEffectiveAsync(dbContext, cancellationToken).ConfigureAwait(false);
+                if (uploaded is not null)
+                {
+                    await OverlaySourceLog.RecordAsync(dbContext, built.Id, uploaded, now, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (Exception exception) when (IsControlStoreFailure(exception))
+            {
+                return Failure(CatalogStartupOutcome.RetryControlStore, "control-store.unavailable");
+            }
+        }
+
         if (outcome.Candidate is { Succeeded: false } failed)
         {
             return RejectCandidate(active, Describe(failed));

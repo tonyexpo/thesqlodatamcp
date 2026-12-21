@@ -233,7 +233,7 @@ public sealed class CatalogAdministrationTests
     }
 
     [Fact]
-    public async Task AdministrativePruningHasAFloorAndTrimsOverlaySources()
+    public async Task AdministrativePruningHasAFloorAndDropsOverlayRowsOfDeletedRevisions()
     {
         await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
         var admin = Administration(fixture, new ScriptedSource(TwoEntities()));
@@ -246,9 +246,10 @@ public sealed class CatalogAdministrationTests
         var deleted = await admin.PruneRevisionsAsync(1, CancellationToken.None);
 
         Assert.Equal(5, deleted);
-        var kept = await fixture.DbContext.OverlaySources.AsNoTracking().Select(static overlay => overlay.Id).OrderBy(static id => id).ToListAsync();
-        Assert.Equal(CatalogAdministration.MaxRetainedOverlaySources, kept.Count);
-        Assert.Equal([4L, 5L, 6L, 7L, 8L], kept);
+        // Overlay log rows follow their revisions: those of the three revisions that survive stay, the rest are dropped.
+        var kept = await fixture.DbContext.OverlaySources.AsNoTracking().Select(static overlay => overlay.RevisionId).OrderBy(static id => id).ToListAsync();
+        var revisions = await fixture.DbContext.CatalogRevisions.AsNoTracking().Select(static revision => (long?)revision.Id).OrderBy(static id => id).ToListAsync();
+        Assert.Equal(revisions, kept);
         Assert.Equal(CatalogAdministration.MinRetainedRevisions, await fixture.DbContext.CatalogRevisions.CountAsync());
     }
 
@@ -375,7 +376,65 @@ public sealed class CatalogAdministrationTests
         Assert.Equal(CatalogAdminOutcome.Rejected, result.Outcome);
         Assert.False(result.ServesCatalog);
         Assert.Equal(good.RevisionId, (await new CatalogRevisionStore(fixture.DbContext).GetActiveAsync(CancellationToken.None))!.Id);
-        Assert.Equal(0, await fixture.DbContext.OverlaySources.CountAsync());
+        // Only the marker of the earlier successful refresh exists; the rejected text was never logged.
+        var rows = await fixture.DbContext.OverlaySources.AsNoTracking().ToListAsync();
+        Assert.Equal(good.RevisionId, Assert.Single(rows).RevisionId);
+        Assert.Equal(string.Empty, rows[0].MarkdownText);
+    }
+
+    [Fact]
+    public async Task RollingBackThenRestartingOrRefreshingKeepsWhatWasRolledBackTo()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var source = new ScriptedSource(TwoEntities());
+        var admin = Administration(fixture, source);
+        var plain = await admin.RefreshTechnicalAsync(T0, CancellationToken.None);
+        var hidden = await admin.ApplyOverlayAsync(HideSecretsOverlay, null, T0.AddMinutes(1), CancellationToken.None);
+        Assert.Equal(1, hidden.EntityCount);
+
+        // Roll back to the revision built without an uploaded overlay: both entities are exposed again, deliberately.
+        var rolledBack = await admin.ActivateRevisionAsync(plain.RevisionId!.Value, T0.AddMinutes(2), CancellationToken.None);
+        Assert.Equal(2, rolledBack.EntityCount);
+        Assert.Equal("none", await admin.DescribeOverlayInForceAsync(CancellationToken.None));
+
+        var runner = new CatalogStartupRunner(fixture.DbContext, source, new CatalogStartupInputs(CatalogBootstrapMode.ImportIfChanged, null, null));
+        var restarted = await runner.RunAsync(T0.AddMinutes(3), CancellationToken.None).WaitAsync(Limit);
+        Assert.Equal(2, restarted.EntityCount);
+        Assert.Equal(plain.RevisionId, restarted.RevisionId);
+        Assert.Equal(2, (await admin.RefreshTechnicalAsync(T0.AddMinutes(4), CancellationToken.None)).EntityCount);
+
+        // Roll forward again to the revision built with the uploaded overlay: it hides Secrets across restarts again.
+        var forward = await admin.ActivateRevisionAsync(hidden.RevisionId!.Value, T0.AddMinutes(5), CancellationToken.None);
+        Assert.Equal(1, forward.EntityCount);
+        Assert.StartsWith("uploaded", await admin.DescribeOverlayInForceAsync(CancellationToken.None), StringComparison.Ordinal);
+        var again = await runner.RunAsync(T0.AddMinutes(6), CancellationToken.None).WaitAsync(Limit);
+        Assert.Equal(1, again.EntityCount);
+        Assert.Equal(forward.RevisionId, again.RevisionId);
+        Assert.Equal(1, (await admin.RefreshTechnicalAsync(T0.AddMinutes(7), CancellationToken.None)).EntityCount);
+    }
+
+    [Fact]
+    public async Task ARevisionTheStartupRebuildsWithAnUploadedOverlayKeepsThatOverlayWhenRolledBackToLater()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var source = new ScriptedSource(TwoEntities());
+        var admin = Administration(fixture, source);
+        var hidden = await admin.ApplyOverlayAsync(HideSecretsOverlay, null, T0, CancellationToken.None);
+
+        // The source gains a table, so the startup rebuilds a new revision with the uploaded overlay.
+        source.Catalog = ThreeEntities();
+        var runner = new CatalogStartupRunner(fixture.DbContext, source, new CatalogStartupInputs(CatalogBootstrapMode.ImportIfChanged, null, null));
+        var rebuilt = await runner.RunAsync(T0.AddMinutes(1), CancellationToken.None).WaitAsync(Limit);
+        Assert.Equal(2, rebuilt.EntityCount);
+        Assert.NotEqual(hidden.RevisionId, rebuilt.RevisionId);
+        var newest = await fixture.DbContext.OverlaySources.AsNoTracking().OrderByDescending(static overlay => overlay.Id).FirstAsync();
+        Assert.Equal(rebuilt.RevisionId, newest.RevisionId);
+        Assert.Equal(HideSecretsOverlay, newest.MarkdownText);
+
+        await admin.ActivateRevisionAsync(hidden.RevisionId!.Value, T0.AddMinutes(2), CancellationToken.None);
+        var back = await admin.ActivateRevisionAsync(rebuilt.RevisionId!.Value, T0.AddMinutes(3), CancellationToken.None);
+        Assert.Equal(2, back.EntityCount);
+        Assert.StartsWith("uploaded", await admin.DescribeOverlayInForceAsync(CancellationToken.None), StringComparison.Ordinal);
     }
 
     private static CatalogAdministration Administration(SqliteControlStoreFixture fixture, ITechnicalCatalogSource source) =>

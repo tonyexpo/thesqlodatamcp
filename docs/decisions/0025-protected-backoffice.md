@@ -57,11 +57,16 @@ stable codes. The host applies an activated result to `GatewayCatalog` and `Gate
 readiness — so a successful backoffice activation also repairs a gateway that was not ready (a source outage cleared, a
 corrupt stored revision, a permanent source rejection fixed).
 
-- **Overlay text is stored** (table `OverlaySources`, newest 5 kept) only when it produced an *activated* revision. One
-  rule decides the overlay in force at startup, on every restart and on refresh: **the newest uploaded overlay wins,
-  otherwise the configured bootstrap files, otherwise none.** A restart or technical refresh therefore never silently
-  drops uploaded semantics or re-exposes an entity an administrator hid (the catalog page states which overlay is in force). The text is data: it is never injected into tool descriptions or instructions, and
-  it is never logged or audited. Limits: Markdown 8 MiB, YAML 4 MiB, checked on the declared length before reading.
+- **Overlay text follows the active revision** (table `OverlaySources`, an append-only log bounded to 50 rows). Every
+  administrator activation, every rollback and every startup rebuild that used an uploaded overlay appends a row linked to
+  the revision it produced: the overlay text that built it, or an empty *marker* meaning "no uploaded overlay". The newest
+  row is the overlay in force, and one rule decides the overlay at startup, on every restart and on refresh: **the newest
+  uploaded text wins, otherwise the configured bootstrap files, otherwise none.** A restart, a refresh and a rollback
+  therefore never undo one another, and an uploaded overlay is never dropped, so a restart cannot re-expose an entity an
+  administrator hid. Activation and its log row commit in one transaction that an aborted request cannot cancel. The
+  catalog page states which overlay is in force. The text is data: never injected into tool descriptions or instructions,
+  never logged or audited. Limits: Markdown 8 MiB, YAML 4 MiB, checked on the declared length before reading. Pruning
+  revisions also drops the log rows of the deleted revisions.
 - **Last-valid guarantee.** An invalid overlay is rejected before anything is activated; a merge failure is stored as a
   failed revision and never activated. A failed or unreadable revision can never be activated (rollback refuses it).
 - **Recovery (Q3-10).** `RecoverLastValidAsync` changes nothing when the active revision is valid, but it still hands the

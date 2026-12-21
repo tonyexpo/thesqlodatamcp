@@ -1,10 +1,10 @@
 namespace TheSqlODataMcp.Persistence.CatalogStore;
 
 /// <summary>
-/// The Markdown (and optional YAML) text of an administrator-uploaded semantic overlay that produced an activated
-/// catalog revision (SQL-11, ADR 0025). Only sources that merged and activated successfully are stored, so the latest
-/// row is always the overlay the active catalog was built from; a technical refresh re-applies it. The text is data and
-/// is never injected into tool descriptions or server instructions.
+/// The Markdown (and optional YAML) text of an administrator-uploaded semantic overlay behind an activated catalog
+/// revision (SQL-11, ADR 0025), or an empty <em>marker</em> row meaning that revision was built without an uploaded
+/// overlay. Only successful activations are logged, and the newest row is the overlay in force (see
+/// <see cref="OverlaySourceLog"/>). The text is data and is never injected into tool descriptions or server instructions.
 /// </summary>
 public sealed class StoredOverlaySource
 {

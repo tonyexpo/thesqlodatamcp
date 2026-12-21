@@ -22,10 +22,7 @@ internal static class BootstrapOverlayLoader
         TechnicalCatalog technicalCatalog,
         CancellationToken cancellationToken)
     {
-        var uploaded = await dbContext.OverlaySources.AsNoTracking()
-            .OrderByDescending(overlay => overlay.Id)
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var uploaded = await OverlaySourceLog.NewestEffectiveAsync(dbContext, cancellationToken).ConfigureAwait(false);
         return uploaded is not null
             ? Import(uploaded.MarkdownText, uploaded.YamlText, technicalCatalog)
             : await LoadAsync(inputs, technicalCatalog, cancellationToken).ConfigureAwait(false);
