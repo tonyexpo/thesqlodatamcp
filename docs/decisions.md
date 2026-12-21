@@ -37,6 +37,7 @@ supersedes the old one and a new row here. The product baseline remains [the han
 | [ADR 0019](decisions/0019-cqm-binding-snapshot-and-limits.md) | 2026-12-02 | CQM binding, snapshot isolation, and query limits | Accepted (2026-12-02) |
 | [ADR 0020](decisions/0020-cqm-execution-engine.md) | 2026-12-02 | CQM normalization, planning, compilation, and execution | Accepted (2026-12-02) |
 | [ADR 0021](decisions/0021-gateway-host-lifecycle.md) | 2026-12-02 | Gateway host lifecycle, readiness, configuration validation, and trust boundary | Accepted (2026-12-02) |
+| [ADR 0022](decisions/0022-json-http-api.md) | 2026-12-21 | JSON/HTTP API contract, deny-by-default access, engine seam, and SQL-05 text/date corrections | Accepted for implementation (SQL-08); owner confirms by merge |
 
 ## Pending owner decisions
 

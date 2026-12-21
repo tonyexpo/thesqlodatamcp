@@ -23,34 +23,12 @@ public sealed class SqlServerExecutionOptions
     public int AdmissionWaitSeconds { get; init; } = 10;
 }
 
-public sealed class QueryExecutionResult
-{
-    private QueryExecutionResult(QueryResultEnvelope? result, IReadOnlyList<CqmValidationError> errors)
-    {
-        Result = result;
-        Errors = errors;
-    }
-
-    public bool Succeeded => Result is not null;
-
-    public QueryResultEnvelope? Result { get; }
-
-    public IReadOnlyList<CqmValidationError> Errors { get; }
-
-    public static QueryExecutionResult Success(QueryResultEnvelope result) => new(result, []);
-
-    public static QueryExecutionResult Failure(string code, string message, string path = "$") =>
-        new(null, [new CqmValidationError(code, path, message)]);
-
-    public static QueryExecutionResult Failure(IReadOnlyList<CqmValidationError> errors) => new(null, errors);
-}
-
 /// <summary>
 /// Binds, plans, compiles, and executes one CQM query against SQL Server through a read-only ADO.NET
 /// connection. The permit is always released, cancellation and timeout are propagated, result bytes are
 /// bounded while reading, and failure messages never contain SQL, connection strings, or literal values.
 /// </summary>
-public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
+public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDisposable
 {
     private readonly string connectionString;
     private readonly SqlServerExecutionOptions options;
@@ -87,32 +65,15 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        var bind = CqmBinder.Bind(query, snapshot, queryLimits);
-        if (!bind.Succeeded)
+        var prepared = Prepare(query, snapshot, queryLimits);
+        if (prepared.Errors.Count > 0)
         {
-            return QueryExecutionResult.Failure(bind.Errors);
+            return QueryExecutionResult.Failure(prepared.Errors, prepared.Class);
         }
 
-        var plan = CqmQueryPlanner.Plan(bind.Query!);
-        if (!plan.Succeeded)
-        {
-            return QueryExecutionResult.Failure(plan.Errors);
-        }
-
-        CompiledQuery compiled;
-        try
-        {
-            compiled = SqlServerQueryCompiler.Compile(plan.Plan!);
-        }
-        catch (SqlServerCompilationException ex)
-        {
-            return QueryExecutionResult.Failure(ex.Code, ex.Message);
-        }
-        catch (Exception ex) when (ex is FormatException or InvalidOperationException or OverflowException or InvalidCastException or ArgumentException)
-        {
-            // A literal the typed parameter binder cannot represent (for example an out-of-range number).
-            return QueryExecutionResult.Failure("cqm.literalTypeInvalid", "A literal value cannot be represented as a typed SQL parameter.");
-        }
+        var plan = prepared.Plan!;
+        var compiled = prepared.Compiled!;
+        var queryClass = prepared.Class!.Value;
 
         bool admitted;
         try
@@ -131,7 +92,7 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
 
         try
         {
-            return await ExecuteCompiledAsync(query, snapshot, plan.Plan!, compiled, cancellationToken).ConfigureAwait(false);
+            return await ExecuteCompiledAsync(query, snapshot, plan, compiled, queryClass, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -163,11 +124,61 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
         }
     }
 
+    /// <summary>Binds, plans and compiles without touching the source. Shared by execution and validation.</summary>
+    public QueryValidationResult Validate(CqmQuery query, ICatalogSnapshot snapshot, CqmQueryLimits? queryLimits = null)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var prepared = Prepare(query, snapshot, queryLimits);
+        return prepared.Errors.Count > 0
+            ? QueryValidationResult.Failure(prepared.Errors)
+            : QueryValidationResult.Success(
+                prepared.Class!.Value,
+                prepared.Plan!.Columns.Select(column => new QueryResultColumn(column.Alias, column.Type.Scalar)).ToArray());
+    }
+
+    private static Prepared Prepare(CqmQuery query, ICatalogSnapshot snapshot, CqmQueryLimits? queryLimits)
+    {
+        var bind = CqmBinder.Bind(query, snapshot, queryLimits);
+        if (!bind.Succeeded)
+        {
+            return new Prepared(null, null, null, bind.Errors);
+        }
+
+        var plan = CqmQueryPlanner.Plan(bind.Query!);
+        if (!plan.Succeeded)
+        {
+            return new Prepared(null, null, null, plan.Errors);
+        }
+
+        var queryClass = plan.Plan!.IsAnalytical ? QueryClass.Analytical : QueryClass.Entity;
+        try
+        {
+            return new Prepared(plan.Plan, SqlServerQueryCompiler.Compile(plan.Plan), queryClass, []);
+        }
+        catch (SqlServerCompilationException ex)
+        {
+            return new Prepared(null, null, queryClass, [new CqmValidationError(ex.Code, "$", ex.Message)]);
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or OverflowException or InvalidCastException or ArgumentException)
+        {
+            // A literal the typed parameter binder cannot represent (for example an out-of-range number).
+            return new Prepared(
+                null,
+                null,
+                queryClass,
+                [new CqmValidationError(CqmValidationErrorCodes.LiteralTypeInvalid, "$", "A literal value cannot be represented as a typed SQL parameter.")]);
+        }
+    }
+
+    private sealed record Prepared(CqmPlan? Plan, CompiledQuery? Compiled, QueryClass? Class, IReadOnlyList<CqmValidationError> Errors);
+
     private async Task<QueryExecutionResult> ExecuteCompiledAsync(
         CqmQuery query,
         ICatalogSnapshot snapshot,
         CqmPlan plan,
         CompiledQuery compiled,
+        QueryClass queryClass,
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -273,7 +284,7 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
             new QueryResultPage(query.Page.Limit, query.Page.Offset, nextOffset, truncated),
             new QueryResultMetadata(stopwatch.ElapsedMilliseconds, PlanCatalogVersion(plan), totalCount),
             truncated ? ["result.truncated"] : []);
-        return QueryExecutionResult.Success(envelope);
+        return QueryExecutionResult.Success(envelope, queryClass);
     }
 
     private static string PlanCatalogVersion(CqmPlan plan) => plan.Bound.Snapshot.View.Catalog.CatalogVersion;

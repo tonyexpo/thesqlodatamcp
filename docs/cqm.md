@@ -72,6 +72,7 @@ published schema.
 | Operator/function `arguments` | 100 |
 | `page.limit` | 5,000 |
 | Expression nesting | 20 |
+| Aggregates (select, having, orderBy) | 20 (`Query:MaxAggregates`, enforced at binding) |
 
 The server verdict is authoritative: a client that validates against `cqm.v1.schema.json` alone may accept a
 document that the server rejects under a tighter configured budget. `literal.value` carries caller data, not query
@@ -81,8 +82,16 @@ bounds still apply.
 Catalog entity/field/relationship resolution, type inference, expression normalization, group-by completeness,
 join-priority resolution, SQL compilation and execution are implemented in Milestone 2 (`CqmBinder`,
 `CqmTypeChecker`, `CqmNormalizer`, `CqmQueryPlanner`, `SqlServerQueryCompiler`, `SqlServerQueryExecutor`). The HTTP
-host, OAuth, backoffice and protocol adapters remain Milestone 3+; a host is still required before a caller can
-submit a CQM document over the network.
+OAuth, backoffice and the OData/MCP adapters remain Milestone 4+. The JSON/HTTP adapter (SQL-08) accepts CQM documents
+over `POST`/`QUERY /api/v1/query` and validates them at `/api/v1/query/validate`, but every route is denied until the OAuth
+step authenticates callers.
+
+## Text matching and date truncation
+
+`contains`, `startsWith` and `endsWith` match literally: `%`, `_`, `[` and `\` in the pattern are escaped, trailing
+spaces are significant and an empty pattern matches every non-null value. Case and accent sensitivity follow the source
+column's collation. `dateTrunc` returns a `datetime2`; `week` starts on Monday regardless of the server's `DATEFIRST`.
+Equal literals share one SQL parameter. See [ADR 0022](decisions/0022-json-http-api.md).
 
 ## Join shape
 

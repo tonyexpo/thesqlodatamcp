@@ -1,4 +1,6 @@
 using TheSqlODataMcp.Core.Catalog;
+using TheSqlODataMcp.Core.Cqm;
+using TheSqlODataMcp.Protocols.JsonApi;
 
 namespace TheSqlODataMcp.Web.Hosting;
 
@@ -76,32 +78,29 @@ public sealed class GatewayReadiness
 }
 
 /// <summary>
-/// Holds the exposed-only catalog the adapters may serve, together with the revision it came from. It
-/// only ever exposes <see cref="CatalogReadView"/>; the internal merged/technical graphs stay inside the
-/// startup pipeline (TS-01, enforced by <c>CatalogBoundaryTests</c>).
+/// Holds the exposed-only catalog the adapters may serve together with the revision it came from, as one
+/// immutable <see cref="ICatalogSnapshot"/> replaced atomically. It only ever exposes
+/// <see cref="CatalogReadView"/>; the internal merged/technical graphs stay inside the startup pipeline
+/// (TS-01, enforced by <c>CatalogBoundaryTests</c>).
 /// </summary>
 public sealed class GatewayCatalog
 {
-    private readonly object gate = new();
-    private CatalogReadView? current;
+    private ICatalogSnapshot? current;
 
-    public CatalogReadView? Current
-    {
-        get
-        {
-            lock (gate)
-            {
-                return current;
-            }
-        }
-    }
+    public ICatalogSnapshot? Current => Volatile.Read(ref current);
 
-    public void Set(CatalogReadView view)
+    public void Set(long revisionId, CatalogReadView view)
     {
         ArgumentNullException.ThrowIfNull(view);
-        lock (gate)
-        {
-            current = view;
-        }
+        Volatile.Write(ref current, new CatalogSnapshot(revisionId, view));
     }
+}
+
+/// <summary>
+/// The snapshot adapters bind a query against: the active catalog, but only while the gateway is ready, so a
+/// request can never see a catalog that readiness reports as unavailable.
+/// </summary>
+public sealed class GatewayApiSnapshotProvider(GatewayCatalog catalog, GatewayReadiness readiness) : IApiSnapshotProvider
+{
+    public ICatalogSnapshot? Current => readiness.Current.IsReady ? catalog.Current : null;
 }
