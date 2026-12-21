@@ -108,6 +108,9 @@ public sealed class AdminOperations(
         return deleted;
     }
 
+    /// <summary>Which overlay is in force: <c>uploaded</c> (with its date), <c>bootstrap</c> files or <c>none</c>.</summary>
+    public Task<string> OverlayInForceAsync(CancellationToken cancellationToken) => Catalog.DescribeOverlayInForceAsync(cancellationToken);
+
     public Task<IReadOnlyList<CatalogRevisionSummary>> ListRevisionsAsync(CancellationToken cancellationToken) =>
         Catalog.ListRevisionsAsync(CatalogAdministration.MaxListedRevisions, cancellationToken);
 
@@ -144,6 +147,7 @@ public sealed class AdminOperations(
 
         if (applyToHost && result.ServesCatalog)
         {
+            catalog.MarkAdministratorActivated();
             catalog.Set(result.RevisionId!.Value, result.Catalog!);
             readiness.ReportReady(result.RevisionId.Value, result.ActivatedAt, result.EntityCount, []);
         }
@@ -204,8 +208,15 @@ public sealed class AdminOperations(
         return found;
     }
 
-    public async Task<int> RevokeClientGrantsAsync(string applicationId, CancellationToken cancellationToken)
+    /// <summary>Null when the client does not exist.</summary>
+    public async Task<int?> RevokeClientGrantsAsync(string applicationId, CancellationToken cancellationToken)
     {
+        if (!await oauth.ClientExistsAsync(applicationId, cancellationToken).ConfigureAwait(false))
+        {
+            await AuditAsync("oauth-revoke-client", "failed", Details(("client", applicationId)), cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+
         var count = await oauth.RevokeClientGrantsAsync(applicationId, cancellationToken).ConfigureAwait(false);
         await AuditAsync("oauth-revoke-client", "succeeded", Details(("client", applicationId), ("grants", count.ToString(System.Globalization.CultureInfo.InvariantCulture))), cancellationToken).ConfigureAwait(false);
         return count;

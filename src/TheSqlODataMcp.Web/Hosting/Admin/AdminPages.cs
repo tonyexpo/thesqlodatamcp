@@ -33,7 +33,7 @@ internal static class AdminPages
         ["source.ok"] = "The source answered and the gateway identity may read the catalog.",
         ["source.unavailable"] = "The source could not be reached (network, timeout or server down). Transient.",
         ["source.timeout"] = "The source did not answer within 30 seconds.",
-        ["source.loginFailed"] = "The source rejected the gateway login. Fix the connection credentials, then refresh.",
+        ["source.loginFailed"] = "The source rejected the gateway login or the database is not accessible (wrong credentials, missing, offline or still recovering). Fix it, then refresh.",
         ["source.permissionDenied"] = "The gateway login lacks a required permission or database access. Fix the grants, then refresh.",
         ["control-store.unavailable"] = "The control store is busy or unavailable; retry.",
         ["catalog.invalid"] = "The catalog is invalid.",
@@ -242,14 +242,15 @@ internal static class AdminPages
         return body.ToString();
     }
 
-    public static string Catalog(string csrf, GatewayStatus status, IReadOnlyList<CatalogRevisionSummary> revisions)
+    public static string Catalog(string csrf, GatewayStatus status, IReadOnlyList<CatalogRevisionSummary> revisions, string overlayInForce)
     {
         var body = new StringBuilder();
         body.Append("<p>Status: <strong>").Append(Html(status.IsReady ? "ready" : "not ready" + (status.Reason is null ? string.Empty : " (" + status.Reason + ")")))
             .Append("</strong> · active revision ").Append(Html(status.CatalogRevision?.ToString(CultureInfo.InvariantCulture) ?? "none"))
             .Append(" · ").Append(Html(status.EntityCount)).Append(" exposed entities</p>");
 
-        body.Append("<h2>Semantic overlay</h2>").Append(Form(
+        body.Append("<h2>Semantic overlay</h2><p class=\"muted\">In force: ").Append(Html(overlayInForce))
+            .Append(". An uploaded overlay takes precedence over the bootstrap files at restart and on refresh.</p>").Append(Form(
             "/admin/catalog/overlay",
             csrf,
             "<label for=\"markdown\">Markdown (with YAML front matter, or the Markdown body when a YAML file is given)</label>"
@@ -344,7 +345,7 @@ internal static class AdminPages
         CatalogAdminOutcome.NotFound => "not found",
         CatalogAdminOutcome.SourceUnavailable => "the source is unavailable",
         CatalogAdminOutcome.SourceRejected => "the source rejected the gateway identity",
-        CatalogAdminOutcome.NothingToRecover => "nothing to recover, the active revision is valid",
+        CatalogAdminOutcome.NothingToRecover => "nothing to recover, the active revision is valid and is being served",
         CatalogAdminOutcome.NoValidRevision => "no valid revision to recover",
         CatalogAdminOutcome.StoreUnavailable => "the control store is unavailable",
         _ => "unknown",

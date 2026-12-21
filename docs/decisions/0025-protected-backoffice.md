@@ -57,15 +57,19 @@ stable codes. The host applies an activated result to `GatewayCatalog` and `Gate
 readiness — so a successful backoffice activation also repairs a gateway that was not ready (a source outage cleared, a
 corrupt stored revision, a permanent source rejection fixed).
 
-- **Overlay text is stored** (table `OverlaySources`, newest 5 kept) only when it produced an *activated* revision. A
-  refresh re-applies the newest stored overlay (otherwise the configured bootstrap files), so a technical refresh never
-  silently drops uploaded semantics. The text is data: it is never injected into tool descriptions or instructions, and
+- **Overlay text is stored** (table `OverlaySources`, newest 5 kept) only when it produced an *activated* revision. One
+  rule decides the overlay in force at startup, on every restart and on refresh: **the newest uploaded overlay wins,
+  otherwise the configured bootstrap files, otherwise none.** A restart or technical refresh therefore never silently
+  drops uploaded semantics or re-exposes an entity an administrator hid (the catalog page states which overlay is in force). The text is data: it is never injected into tool descriptions or instructions, and
   it is never logged or audited. Limits: Markdown 8 MiB, YAML 4 MiB, checked on the declared length before reading.
 - **Last-valid guarantee.** An invalid overlay is rejected before anything is activated; a merge failure is stored as a
   failed revision and never activated. A failed or unreadable revision can never be activated (rollback refuses it).
-- **Recovery (Q3-10).** `RecoverLastValidAsync` does nothing when the active revision is valid. When it is corrupt or
-  missing it activates the newest stored revision that still maps back to a valid merged catalog. Refresh rebuilds a
-  corrupt revision from the source.
+- **Recovery (Q3-10).** `RecoverLastValidAsync` changes nothing when the active revision is valid, but it still hands the
+  host that revision, so a gateway left not-ready by a startup failure serves it again. When the active revision is
+  corrupt or missing it activates the newest stored revision that still maps back to a valid merged catalog. Refresh
+  rebuilds a corrupt revision from the source.
+- **The startup loop yields.** Once the backoffice has activated a catalog, the startup retry loop stops: it can no longer
+  overwrite that decision with an older result or flip readiness back to not-ready.
 - **Retention (ADR-0014-LIM).** `PruneAsync` keeps the newest N (default 20, never fewer than 3 through the UI), the active
   revision and the newest valid one, and deletes the rest in bounded chunks. Nothing prunes automatically.
 - **Concurrency.** Heavy operations (source test, overlay apply, refresh, recover, rollback, prune) are serialized by one
@@ -76,14 +80,15 @@ corrupt stored revision, a permanent source rejection fixed).
 `CatalogSourceUnavailableException` carries `Code` and `IsPermanent`. The SQL Server source marks a rejected login
 (18456, which also accompanies an inaccessible database) and missing permissions (229/230/262/297/300/916) as permanent
 with `source.loginFailed` / `source.permissionDenied`; everything else (network, timeout, server down) stays transient.
-At startup a permanent rejection ends the retry loop and readiness reports `source-login-failed` or
-`source-permission-denied` instead of retrying forever; the operator fixes the login or grants and then refreshes from the
-backoffice or restarts. Provider messages stay in the inner exception and never reach readiness, logs or pages.
+SQL Server also reports an offline, recovering or missing database as 18456, so startup tolerates a bounded grace: a
+permanent rejection is retried at `Catalog:RetrySeconds` for three consecutive attempts and only then ends the loop.
+Readiness reports `source-login-failed` or `source-permission-denied` from the first rejection instead of the generic
+`source-unavailable`; the operator fixes the login, grants or database and then refreshes from the backoffice or restarts. Provider messages stay in the inner exception and never reach readiness, logs or pages.
 
 ## Consequences
 
-- With a configured bootstrap overlay, a restart re-imports the file (its mode decides whether it replaces the active
-  revision); administrators who manage the overlay in the backoffice should leave the bootstrap overlay unset.
+- An uploaded overlay outranks the bootstrap files, so editing the bootstrap file after an upload has no effect until a
+  new overlay is uploaded; there is no "clear uploaded overlay" action in v1 (carried over).
 - The backoffice has no per-user identity: it is one operator role guarded by one secret. Rotating the secret ends all
   sessions on the next restart. Multi-user administration is post-v1.
 - The control store backup must include the `-wal`/`-shm` files (ADR 0024); uploaded overlay text is part of it.

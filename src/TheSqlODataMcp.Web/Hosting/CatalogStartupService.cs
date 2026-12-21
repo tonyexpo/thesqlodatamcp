@@ -15,6 +15,9 @@ namespace TheSqlODataMcp.Web.Hosting;
 /// </summary>
 public sealed class CatalogStartupService : BackgroundService
 {
+    /// <summary>Consecutive permanent source rejections tolerated before startup stops retrying.</summary>
+    internal const int PermanentSourceAttempts = 3;
+
     private readonly IServiceScopeFactory scopeFactory;
     private readonly ITechnicalCatalogSource source;
     private readonly GatewaySettings settings;
@@ -51,8 +54,15 @@ public sealed class CatalogStartupService : BackgroundService
         LogTrustConfiguration();
         readiness.ReportStarting();
 
+        var rejections = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
+            if (catalog.AdministratorActivated)
+            {
+                GatewayLog.StartupYielded(logger);
+                return;
+            }
+
             CatalogStartupResult result;
             try
             {
@@ -75,7 +85,14 @@ public sealed class CatalogStartupService : BackgroundService
                 return;
             }
 
-            if (Apply(result))
+            if (catalog.AdministratorActivated)
+            {
+                GatewayLog.StartupYielded(logger);
+                return;
+            }
+
+            rejections = result.Outcome == CatalogStartupOutcome.SourceRejected ? rejections + 1 : 0;
+            if (Apply(result, rejections))
             {
                 return;
             }
@@ -94,7 +111,7 @@ public sealed class CatalogStartupService : BackgroundService
     }
 
     /// <summary>Projects one pipeline result onto readiness. Returns false when the loop should retry.</summary>
-    private bool Apply(CatalogStartupResult result)
+    private bool Apply(CatalogStartupResult result, int rejections)
     {
         switch (result.Outcome)
         {
@@ -120,8 +137,11 @@ public sealed class CatalogStartupService : BackgroundService
                     string.Equals(FirstCode(result), CatalogSourceUnavailableException.LoginFailedCode, StringComparison.Ordinal)
                         ? GatewayReadinessReasons.SourceLoginFailed
                         : GatewayReadinessReasons.SourcePermissionDenied);
-                GatewayLog.SourceRejected(logger, FirstCode(result));
-                return true;
+                GatewayLog.SourceRejected(logger, FirstCode(result), rejections, PermanentSourceAttempts);
+
+                // A rejected login can also be a database that is still recovering (SQL Server reports both as 18456), so a
+                // short bounded grace is retried before the loop stops and an operator has to act.
+                return rejections >= PermanentSourceAttempts;
 
             case CatalogStartupOutcome.CatalogMissing:
                 readiness.ReportNotReady(GatewayReadinessReasons.CatalogMissing);

@@ -246,7 +246,9 @@ public sealed class CatalogAdministrationTests
         var deleted = await admin.PruneRevisionsAsync(1, CancellationToken.None);
 
         Assert.Equal(5, deleted);
-        Assert.Equal(CatalogAdministration.MaxRetainedOverlaySources, await fixture.DbContext.OverlaySources.CountAsync());
+        var kept = await fixture.DbContext.OverlaySources.AsNoTracking().Select(static overlay => overlay.Id).OrderBy(static id => id).ToListAsync();
+        Assert.Equal(CatalogAdministration.MaxRetainedOverlaySources, kept.Count);
+        Assert.Equal([4L, 5L, 6L, 7L, 8L], kept);
         Assert.Equal(CatalogAdministration.MinRetainedRevisions, await fixture.DbContext.CatalogRevisions.CountAsync());
     }
 
@@ -268,6 +270,112 @@ public sealed class CatalogAdministrationTests
         source.Failure = new CatalogSourceUnavailableException("down");
         var transient = await runner.RunAsync(T0, CancellationToken.None).WaitAsync(Limit);
         Assert.Equal(CatalogStartupOutcome.RetrySource, transient.Outcome);
+    }
+
+    [Fact]
+    public async Task PruningProtectsTheNewestValidRevisionEvenWhenItIsOlderThanTheKeptWindow()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var store = new CatalogRevisionStore(fixture.DbContext);
+        var ids = new List<long>();
+        for (var i = 0; i < 8; i++)
+        {
+            // Only revision index 2 and 0 are valid; 3..7 all failed.
+            var overlay = i is 0 or 2 ? null : new SemanticOverlay("9.9", []);
+            ids.Add(await store.SaveAsync(TwoEntities(), CatalogRevisionFactory.Create(TwoEntities(), overlay, T0.AddMinutes(i)), CancellationToken.None));
+        }
+
+        await store.ActivateAsync(ids[0], T0, CancellationToken.None);
+        var deleted = await store.PruneAsync(2, CancellationToken.None);
+
+        var remaining = await fixture.DbContext.CatalogRevisions.AsNoTracking().Select(static revision => revision.Id).OrderBy(static id => id).ToListAsync();
+        // newest two (6,7), the newest valid (2) and the active (0).
+        Assert.Equal([ids[0], ids[2], ids[6], ids[7]], remaining);
+        Assert.Equal(4, deleted);
+    }
+
+    [Fact]
+    public async Task ARestartOfTheStartupPipelineKeepsTheUploadedOverlayInForce()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var source = new ScriptedSource(TwoEntities());
+        var admin = Administration(fixture, source);
+        var uploaded = await admin.ApplyOverlayAsync(HideSecretsOverlay, null, T0, CancellationToken.None);
+        Assert.True(uploaded.ServesCatalog);
+
+        // Same mode as the default (ImportIfChanged), no bootstrap files: the stored overlay must still apply.
+        var runner = new CatalogStartupRunner(fixture.DbContext, source, new CatalogStartupInputs(CatalogBootstrapMode.ImportIfChanged, null, null));
+        var restarted = await runner.RunAsync(T0.AddMinutes(5), CancellationToken.None).WaitAsync(Limit);
+
+        Assert.Equal(CatalogStartupOutcome.Ready, restarted.Outcome);
+        Assert.Equal(1, restarted.EntityCount);
+        Assert.Equal(uploaded.RevisionId, restarted.RevisionId);
+        Assert.Equal(1, await fixture.DbContext.CatalogRevisions.CountAsync());
+
+        // AlwaysImport rebuilds with the same overlay: still one exposed entity.
+        var always = new CatalogStartupRunner(fixture.DbContext, source, new CatalogStartupInputs(CatalogBootstrapMode.AlwaysImport, null, null));
+        var rebuilt = await always.RunAsync(T0.AddMinutes(6), CancellationToken.None).WaitAsync(Limit);
+        Assert.Equal(1, rebuilt.EntityCount);
+    }
+
+    [Fact]
+    public async Task AnUploadedOverlayTakesPrecedenceOverTheConfiguredBootstrapFileOnRefresh()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var path = Path.Combine(Path.GetTempPath(), $"overlay-{Guid.NewGuid():N}.md");
+        // The bootstrap file hides Customers instead of Secrets.
+        await File.WriteAllTextAsync(path, HideSecretsOverlay.Replace("sales.Secrets", "sales.Customers", StringComparison.Ordinal));
+        try
+        {
+            var admin = new CatalogAdministration(
+                fixture.DbContext,
+                new ScriptedSource(TwoEntities()),
+                new CatalogStartupInputs(CatalogBootstrapMode.ImportIfChanged, path, null));
+
+            Assert.Equal("bootstrap files", await admin.DescribeOverlayInForceAsync(CancellationToken.None));
+            await admin.ApplyOverlayAsync(HideSecretsOverlay, null, T0, CancellationToken.None);
+            Assert.StartsWith("uploaded", await admin.DescribeOverlayInForceAsync(CancellationToken.None), StringComparison.Ordinal);
+
+            var refreshed = await admin.RefreshTechnicalAsync(T0.AddMinutes(1), CancellationToken.None);
+
+            var exposed = refreshed.Catalog!.Catalog.Entities.Select(static entity => entity.Physical.Identity.ObjectName).ToArray();
+            Assert.Equal(["Customers"], exposed);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task RecoveryOfAHealthyActiveRevisionStillReturnsItsViewSoTheHostCanServeIt()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var admin = Administration(fixture, new ScriptedSource(TwoEntities()));
+        var active = await admin.RefreshTechnicalAsync(T0, CancellationToken.None);
+
+        var recovered = await admin.RecoverLastValidAsync(T0.AddMinutes(1), CancellationToken.None);
+
+        Assert.Equal(CatalogAdminOutcome.NothingToRecover, recovered.Outcome);
+        Assert.True(recovered.ServesCatalog);
+        Assert.Equal(active.RevisionId, recovered.RevisionId);
+    }
+
+    [Fact]
+    public async Task AnOverlayWhoseMergeFailsIsStoredAsFailedNeverActivatedAndItsTextIsNotKept()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var admin = Administration(fixture, new ScriptedSource(TwoEntities()));
+        var good = await admin.RefreshTechnicalAsync(T0, CancellationToken.None);
+
+        // A catalogVersion that does not match the technical catalog imports but cannot merge.
+        var mismatched = HideSecretsOverlay.Replace("catalogVersion: \"1.0\"", "catalogVersion: \"9.9\"", StringComparison.Ordinal);
+        var result = await admin.ApplyOverlayAsync(mismatched, null, T0.AddMinutes(1), CancellationToken.None);
+
+        Assert.Equal(CatalogAdminOutcome.Rejected, result.Outcome);
+        Assert.False(result.ServesCatalog);
+        Assert.Equal(good.RevisionId, (await new CatalogRevisionStore(fixture.DbContext).GetActiveAsync(CancellationToken.None))!.Id);
+        Assert.Equal(0, await fixture.DbContext.OverlaySources.CountAsync());
     }
 
     private static CatalogAdministration Administration(SqliteControlStoreFixture fixture, ITechnicalCatalogSource source) =>

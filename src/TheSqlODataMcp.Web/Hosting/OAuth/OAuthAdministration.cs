@@ -127,6 +127,9 @@ public sealed class OAuthAdministration(
         return true;
     }
 
+    public async Task<bool> ClientExistsAsync(string applicationId, CancellationToken cancellationToken) =>
+        await applications.FindByIdAsync(applicationId, cancellationToken).ConfigureAwait(false) is not null;
+
     /// <summary>Revokes every grant and token of one client, keeping the registration.</summary>
     public async Task<int> RevokeClientGrantsAsync(string applicationId, CancellationToken cancellationToken)
     {

@@ -62,7 +62,18 @@ public sealed partial class AdminBackofficeTests
             .Where(static endpoint => endpoint.RoutePattern.RawText?.StartsWith("/admin", StringComparison.OrdinalIgnoreCase) == true)
             .ToList();
 
-        Assert.True(routes.Count >= 18, $"Expected the backoffice routes, found {routes.Count}.");
+        // Pinned inventory: a new backoffice route (and above all any raw-SQL or token-listing route) must be added here
+        // deliberately.
+        string[] expected =
+        [
+            "/admin/login", "/admin/login", "/admin/", "/admin/logout", "/admin/source/test", "/admin/oauth", "/admin/oauth/revoke-authorization",
+            "/admin/oauth/revoke-client", "/admin/oauth/delete-client", "/admin/oauth/revoke-all", "/admin/tokens", "/admin/tokens/create",
+            "/admin/tokens/revoke", "/admin/catalog", "/admin/catalog/overlay", "/admin/catalog/refresh", "/admin/catalog/recover",
+            "/admin/catalog/activate", "/admin/catalog/prune", "/admin/catalog/export", "/admin/audit",
+        ];
+        Assert.Equal(
+            expected.Order(StringComparer.Ordinal).ToArray(),
+            routes.Select(static route => route.RoutePattern.RawText!).Order(StringComparer.Ordinal).ToArray());
         foreach (var route in routes)
         {
             var text = route.RoutePattern.RawText!;
@@ -313,14 +324,35 @@ public sealed partial class AdminBackofficeTests
     }
 
     [Fact]
-    public async Task ATokenFromAnotherSessionCannotDriveThisSession()
+    public async Task ATokenFromAnotherSessionOfTheSameHostCannotDriveThisSession()
     {
         await using var admin = await AdminFixture.StartAsync();
-        await using var other = await AdminFixture.StartAsync();
         await admin.SignInAndAssertAsync();
-        await other.SignInAndAssertAsync();
 
-        var foreign = await other.CsrfAsync("/admin");
+        // A second browser of the same host (same key ring, its own cookie jar) signs in and obtains a valid token.
+        using var other = admin.Fixture.Host.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://gateway.test"),
+            HandleCookies = true,
+        });
+        var loginPage = await other.GetStringAsync("/admin/login");
+        var loginCsrf = WebUtility.HtmlDecode(CsrfField().Match(loginPage).Groups["value"].Value);
+        using var otherLogin = await other.PostAsync("/admin/login", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = loginCsrf,
+            ["bootstrap_token"] = AdminToken,
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, otherLogin.StatusCode);
+        var foreign = WebUtility.HtmlDecode(CsrfField().Match(await other.GetStringAsync("/admin")).Groups["value"].Value);
+
+        // The foreign token is valid in its own session ...
+        using (var own = await other.PostAsync("/admin/oauth/revoke-all", new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = foreign })))
+        {
+            Assert.Equal(HttpStatusCode.Redirect, own.StatusCode);
+        }
+
+        // ... and useless in this one.
         using var response = await admin.PostRawAsync("/admin/oauth/revoke-all", new Dictionary<string, string> { ["__RequestVerificationToken"] = foreign });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -429,6 +461,40 @@ public sealed partial class AdminBackofficeTests
     }
 
     [Fact]
+    public async Task AnonymouslyRegisteredClientNamesAreEncodedOnTheOAuthPage()
+    {
+        await using var admin = await AdminFixture.StartAsync();
+        await admin.SignInAndAssertAsync();
+        const string Hostile = "<img src=x onerror=alert(1)>\"'&<b>";
+        var clientId = await admin.Fixture.RegisterNamedAsync(Hostile, "http://127.0.0.1:8123/callback");
+        var approval = await admin.Fixture.CreateApprovalTokenAsync();
+        var pkce = Pkce.Create();
+        await admin.Fixture.AuthorizeAsync(clientId, pkce.Challenge, approval.Secret);
+
+        var html = await admin.GetHtmlAsync("/admin/oauth");
+
+        Assert.DoesNotContain("<img", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<b>", html, StringComparison.Ordinal);
+        Assert.Contains("&lt;img src=x onerror=alert(1)&gt;", html, StringComparison.Ordinal);
+        Assert.Contains("&amp;", html, StringComparison.Ordinal);
+        Assert.Contains("&quot;", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("onerror=alert(1)>\"", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RevokingAnUnknownClientIsReportedAsNotFoundAndAuditedAsFailed()
+    {
+        await using var admin = await AdminFixture.StartAsync();
+        await admin.SignInAndAssertAsync();
+
+        using var response = await admin.PostAsync("/admin/oauth/revoke-client", new() { ["id"] = "does-not-exist" });
+
+        Assert.Contains("done=not-found", response.Headers.Location!.OriginalString, StringComparison.Ordinal);
+        Assert.Contains("oauth-revoke-client/failed", await admin.AuditActionsAsync());
+        Assert.DoesNotContain("oauth-revoke-client/succeeded", await admin.AuditActionsAsync());
+    }
+
+    [Fact]
     public async Task RevokingAnApprovalTokenDeniesItsOAuthSessionsOnTheNextRequest()
     {
         await using var admin = await AdminFixture.StartAsync();
@@ -529,6 +595,7 @@ public sealed partial class AdminBackofficeTests
     {
         await using var admin = await AdminFixture.StartAsync(source: new FakeCatalogSource(TestCatalogWithHidden.Create()));
         await admin.SignInAndAssertAsync();
+        var baseline = await admin.RevisionCountAsync();
         var before = await admin.ReadyAsync();
         Assert.Equal(3, before.Entities);
 
@@ -542,7 +609,7 @@ public sealed partial class AdminBackofficeTests
 
         var unchanged = await admin.ReadyAsync();
         Assert.Equal(before, unchanged);
-        Assert.Equal(1, await admin.RevisionCountAsync());
+        Assert.Equal(baseline, await admin.RevisionCountAsync());
         Assert.Contains("Secrets", await admin.ApiCatalogAsync(), StringComparison.Ordinal);
 
         using (var activated = await admin.UploadAsync("activate", TestCatalogWithHidden.HideSecretsOverlay))
@@ -555,7 +622,7 @@ public sealed partial class AdminBackofficeTests
         Assert.Equal(2, after.Entities);
         Assert.True(after.Revision > before.Revision);
         Assert.DoesNotContain("Secrets", await admin.ApiCatalogAsync(), StringComparison.Ordinal);
-        Assert.Equal(2, await admin.RevisionCountAsync());
+        Assert.Equal(baseline + 1, await admin.RevisionCountAsync());
         Assert.Contains("catalog-activate/succeeded", await admin.AuditActionsAsync());
     }
 
@@ -568,6 +635,7 @@ public sealed partial class AdminBackofficeTests
     {
         await using var admin = await AdminFixture.StartAsync(source: new FakeCatalogSource(TestCatalogWithHidden.Create()));
         await admin.SignInAndAssertAsync();
+        var baseline = await admin.RevisionCountAsync();
         var before = await admin.ReadyAsync();
 
         foreach (var mode in new[] { "validate", "activate" })
@@ -582,7 +650,7 @@ public sealed partial class AdminBackofficeTests
 
         Assert.Equal(before, await admin.ReadyAsync());
         Assert.Contains("Secrets", await admin.ApiCatalogAsync(), StringComparison.Ordinal);
-        Assert.Equal(1, await admin.RevisionCountAsync());
+        Assert.Equal(baseline, await admin.RevisionCountAsync());
         Assert.Contains("catalog-activate/failed", await admin.AuditActionsAsync());
     }
 
@@ -591,6 +659,7 @@ public sealed partial class AdminBackofficeTests
     {
         await using var admin = await AdminFixture.StartAsync();
         await admin.SignInAndAssertAsync();
+        var baseline = await admin.RevisionCountAsync();
         var before = await admin.ReadyAsync();
 
         using (var missing = await admin.UploadAsync("activate", markdown: null))
@@ -622,7 +691,7 @@ public sealed partial class AdminBackofficeTests
         }
 
         Assert.Equal(before, await admin.ReadyAsync());
-        Assert.Equal(1, await admin.RevisionCountAsync());
+        Assert.Equal(baseline, await admin.RevisionCountAsync());
     }
 
     [Fact]
@@ -683,10 +752,17 @@ public sealed partial class AdminBackofficeTests
         var reason = await GatewayTestHttp.WaitForReasonAsync(admin.Client, "source-login-failed", Limit);
         Assert.Equal("not-ready", reason.GetProperty("status").GetString());
 
-        // No hot loop: the host does not retry a rejected login on its own.
-        var attempts = source.Attempts;
+        // A rejected login may be a database that is still recovering, so startup retries a bounded number of times
+        // (three attempts one second apart) and then stops: no hot loop and no endless retry.
+        var deadline = DateTime.UtcNow + Limit;
+        while (source.Attempts < 3 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(100);
+        }
+
+        Assert.Equal(3, source.Attempts);
         await Task.Delay(TimeSpan.FromSeconds(2.5));
-        Assert.Equal(attempts, source.Attempts);
+        Assert.Equal(3, source.Attempts);
 
         await admin.SignInAndAssertAsync();
         using (var test = await admin.PostAsync("/admin/source/test", []))
@@ -694,7 +770,8 @@ public sealed partial class AdminBackofficeTests
             var html = await test.Content.ReadAsStringAsync();
             Assert.Contains("source.loginFailed", html, StringComparison.Ordinal);
             Assert.Contains("permanent until an operator fixes", html, StringComparison.Ordinal);
-            Assert.DoesNotContain("gateway'", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("login failed for user", html, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("&#x27;gateway&#x27;", html, StringComparison.Ordinal);
         }
 
         using (var failedRefresh = await admin.PostAsync("/admin/catalog/refresh", []))
@@ -856,6 +933,61 @@ public sealed partial class AdminBackofficeTests
     }
 
     [Fact]
+    public async Task AnUploadedOverlaySurvivesARestartAndNeverReExposesWhatWasHidden()
+    {
+        using var directory = new OAuthDirectory();
+        long activeRevision;
+        await using (var first = await AdminFixture.StartAsync(directory: directory, source: new FakeCatalogSource(TestCatalogWithHidden.Create())))
+        {
+            await first.SignInAndAssertAsync();
+            using var activated = await first.UploadAsync("activate", TestCatalogWithHidden.HideSecretsOverlay);
+            Assert.Equal(HttpStatusCode.OK, activated.StatusCode);
+            activeRevision = (await first.ReadyAsync()).Revision;
+        }
+
+        // Default bootstrap mode (ImportIfChanged) and no bootstrap files: the stored overlay is still in force.
+        await using var second = await AdminFixture.StartAsync(directory: directory, source: new FakeCatalogSource(TestCatalogWithHidden.Create()), mode: "ImportIfChanged");
+        var ready = await second.ReadyAsync();
+        Assert.Equal(2, ready.Entities);
+        Assert.Equal(activeRevision, ready.Revision);
+        Assert.DoesNotContain("Secrets", await second.ApiCatalogAsync(), StringComparison.Ordinal);
+        await second.SignInAndAssertAsync();
+        Assert.Contains("In force: uploaded", await second.GetHtmlAsync("/admin/catalog"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ABackofficeActivationIsNeverOverwrittenByTheStartupRetryLoop()
+    {
+        using var directory = new OAuthDirectory();
+        await using (var first = await AdminFixture.StartAsync(directory: directory, source: new FakeCatalogSource(TestCatalog.Create())))
+        {
+            Assert.Equal(1, (await first.ReadyAsync()).Entities);
+        }
+
+        var source = new MutableSource(TestCatalog.Create()) { Failure = new CatalogSourceUnavailableException("down") };
+        await using var admin = await AdminFixture.StartAsync(directory: directory, source: source, waitForReady: false);
+        await GatewayTestHttp.WaitForReasonAsync(admin.Client, "source-unavailable", Limit);
+
+        await admin.SignInAndAssertAsync();
+        using (var recovered = await admin.PostAsync("/admin/catalog/recover", []))
+        {
+            Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+            Assert.Contains("is being served", await recovered.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.Client.GetAsync("/health/ready")).StatusCode);
+
+        // The startup loop (one second between attempts) must not flip readiness back, now or when the source returns.
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        Assert.Equal(HttpStatusCode.OK, (await admin.Client.GetAsync("/health/ready")).StatusCode);
+        var attempts = source.Attempts;
+        source.Failure = null;
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Assert.Equal(attempts, source.Attempts);
+        Assert.Equal(HttpStatusCode.OK, (await admin.Client.GetAsync("/health/ready")).StatusCode);
+    }
+
+    [Fact]
     public async Task TheExportIsTheCanonicalMergedCatalogOfTheActiveRevision()
     {
         await using var admin = await AdminFixture.StartAsync(source: new FakeCatalogSource(TestCatalogWithHidden.Create()));
@@ -882,17 +1014,18 @@ public sealed partial class AdminBackofficeTests
     {
         await using var admin = await AdminFixture.StartAsync();
         await admin.SignInAndAssertAsync();
+        var baseline = await admin.RevisionCountAsync();
         for (var i = 0; i < 4; i++)
         {
             using var refreshed = await admin.PostAsync("/admin/catalog/refresh", []);
             Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
         }
 
-        Assert.Equal(5, await admin.RevisionCountAsync());
+        Assert.Equal(baseline + 4, await admin.RevisionCountAsync());
         using var pruned = await admin.PostAsync("/admin/catalog/prune", []);
         Assert.Equal(HttpStatusCode.OK, pruned.StatusCode);
         Assert.Contains("0 old revision(s) deleted", await pruned.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-        Assert.Equal(5, await admin.RevisionCountAsync());
+        Assert.Equal(baseline + 4, await admin.RevisionCountAsync());
         Assert.Equal(HttpStatusCode.OK, await admin.ApiStatusAsync());
     }
 
@@ -927,6 +1060,30 @@ public sealed partial class AdminBackofficeTests
         Assert.DoesNotContain(AdminToken, logs, StringComparison.Ordinal);
         Assert.DoesNotContain(secret, logs, StringComparison.Ordinal);
         Assert.DoesNotContain("CONNECTION-SECRET", logs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSessionRegistryCapsLiveSessionsEvictsTheOldestAndHonoursExpiry()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        var registry = new TheSqlODataMcp.Web.Hosting.Admin.AdminSessionRegistry(clock);
+        var ids = new List<string>();
+        for (var i = 0; i < 11; i++)
+        {
+            ids.Add(registry.Create().Id);
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.False(registry.IsValid(ids[0]));
+        Assert.All(ids.Skip(1), id => Assert.True(registry.IsValid(id)));
+        Assert.False(registry.IsValid(null));
+        Assert.False(registry.IsValid("unknown"));
+
+        registry.End(ids[1]);
+        Assert.False(registry.IsValid(ids[1]));
+
+        clock.Advance(TimeSpan.FromMinutes(TheSqlODataMcp.Web.Hosting.Admin.AdminAccess.SessionMinutes));
+        Assert.All(ids, id => Assert.False(registry.IsValid(id)));
     }
 
     // --- helpers ------------------------------------------------------------------------------------------------------

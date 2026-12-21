@@ -42,7 +42,7 @@ public sealed record CatalogAdminResult(
     int EntityCount,
     IReadOnlyList<string> ErrorCodes)
 {
-    public bool ServesCatalog => Outcome == CatalogAdminOutcome.Activated && Catalog is not null && RevisionId is not null;
+    public bool ServesCatalog => Outcome is CatalogAdminOutcome.Activated or CatalogAdminOutcome.NothingToRecover && Catalog is not null && RevisionId is not null;
 }
 
 /// <summary>A catalog revision as shown to administrators: identity and status only, never catalog content.</summary>
@@ -146,18 +146,9 @@ public sealed class CatalogAdministration(
 
         SemanticOverlay? overlay;
         string[] errors;
-        StoredOverlaySource? latest;
         try
         {
-            latest = await LatestOverlaySourceAsync(cancellationToken).ConfigureAwait(false);
-            if (latest is not null)
-            {
-                (overlay, errors) = BootstrapOverlayLoader.Import(latest.MarkdownText, latest.YamlText, technical.Catalog!);
-            }
-            else
-            {
-                (overlay, errors) = await BootstrapOverlayLoader.LoadAsync(bootstrapInputs, technical.Catalog!, cancellationToken).ConfigureAwait(false);
-            }
+            (overlay, errors) = await BootstrapOverlayLoader.LoadEffectiveAsync(dbContext, bootstrapInputs, technical.Catalog!, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -368,11 +359,19 @@ public sealed class CatalogAdministration(
         return new CatalogAdminResult(CatalogAdminOutcome.Activated, view, stored.Id, stored.ActivatedAt, view.Catalog.Entities.Count, []);
     }
 
-    private async Task<StoredOverlaySource?> LatestOverlaySourceAsync(CancellationToken cancellationToken) =>
-        await dbContext.OverlaySources.AsNoTracking()
+    public async Task<string> DescribeOverlayInForceAsync(CancellationToken cancellationToken)
+    {
+        var uploaded = await dbContext.OverlaySources.AsNoTracking()
             .OrderByDescending(overlay => overlay.Id)
+            .Select(overlay => (DateTimeOffset?)overlay.UploadedAt)
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
+        return uploaded is { } at
+            ? "uploaded " + at.ToString("u", System.Globalization.CultureInfo.InvariantCulture)
+            : bootstrapInputs.BootstrapMarkdownPath is not null || bootstrapInputs.BootstrapYamlPath is not null
+                ? "bootstrap files"
+                : "none";
+    }
 
     private async Task<(TechnicalCatalog? Catalog, CatalogAdminResult? Failure)> TryIntrospectAsync(CancellationToken cancellationToken)
     {

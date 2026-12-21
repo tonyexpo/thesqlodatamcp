@@ -210,8 +210,8 @@ public static class AdminEndpoints
             return Back("/admin/oauth", "not-found");
         }
 
-        await operations.RevokeClientGrantsAsync(Bound(id), context.RequestAborted).ConfigureAwait(false);
-        return Back("/admin/oauth", "client-revoked");
+        var revoked = await operations.RevokeClientGrantsAsync(Bound(id), context.RequestAborted).ConfigureAwait(false);
+        return Back("/admin/oauth", revoked is null ? "not-found" : "client-revoked");
     }
 
     private static async Task<IResult> DeleteClientAsync(HttpContext context, AdminOperations operations)
@@ -283,7 +283,8 @@ public static class AdminEndpoints
     {
         var csrf = Csrf(context);
         var revisions = await operations.ListRevisionsAsync(context.RequestAborted).ConfigureAwait(false);
-        return Page("Catalog", AdminPages.Layout(csrf, "Catalog", AdminPages.Catalog(csrf, readiness.Current, revisions), context.Request.Query["done"]));
+        var overlay = await operations.OverlayInForceAsync(context.RequestAborted).ConfigureAwait(false);
+        return Page("Catalog", AdminPages.Layout(csrf, "Catalog", AdminPages.Catalog(csrf, readiness.Current, revisions, overlay), context.Request.Query["done"]));
     }
 
     private static async Task<IResult> OverlayAsync(HttpContext context, AdminOperations operations)

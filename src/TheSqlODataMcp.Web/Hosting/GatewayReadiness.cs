@@ -89,6 +89,15 @@ public sealed class GatewayReadiness
 public sealed class GatewayCatalog
 {
     private ICatalogSnapshot? current;
+    private int administratorActivated;
+
+    /// <summary>
+    /// True once the backoffice activated a catalog. From then on the startup loop yields: an operator's decision is
+    /// never overwritten (or flipped back to not-ready) by a retry that started earlier.
+    /// </summary>
+    public bool AdministratorActivated => Volatile.Read(ref administratorActivated) == 1;
+
+    public void MarkAdministratorActivated() => Volatile.Write(ref administratorActivated, 1);
 
     public ICatalogSnapshot? Current => Volatile.Read(ref current);
 

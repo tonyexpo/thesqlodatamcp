@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using TheSqlODataMcp.Core.Catalog;
 
 namespace TheSqlODataMcp.Persistence.CatalogStore;
@@ -9,6 +10,26 @@ namespace TheSqlODataMcp.Persistence.CatalogStore;
 internal static class BootstrapOverlayLoader
 {
     private const int MaxReportedErrorCodes = 3;
+
+    /// <summary>
+    /// The overlay that is in force: the newest administrator-uploaded overlay when one exists (it is what the active
+    /// revision was last built from, so a restart or refresh never re-exposes what an administrator hid), otherwise the
+    /// configured bootstrap files, otherwise none. Startup and the administrator refresh share this one rule.
+    /// </summary>
+    public static async Task<(SemanticOverlay? Overlay, string[] Errors)> LoadEffectiveAsync(
+        ControlStoreDbContext dbContext,
+        CatalogStartupInputs inputs,
+        TechnicalCatalog technicalCatalog,
+        CancellationToken cancellationToken)
+    {
+        var uploaded = await dbContext.OverlaySources.AsNoTracking()
+            .OrderByDescending(overlay => overlay.Id)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return uploaded is not null
+            ? Import(uploaded.MarkdownText, uploaded.YamlText, technicalCatalog)
+            : await LoadAsync(inputs, technicalCatalog, cancellationToken).ConfigureAwait(false);
+    }
 
     public static async Task<(SemanticOverlay? Overlay, string[] Errors)> LoadAsync(
         CatalogStartupInputs inputs,

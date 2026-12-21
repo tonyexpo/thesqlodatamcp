@@ -69,12 +69,15 @@ internal static partial class GatewayLog
     [LoggerMessage(EventId = 1021, Level = LogLevel.Information, Message = "OAuth maintenance pruned {Tokens} token(s), {Authorizations} authorization(s) and {Clients} unused client(s).")]
     public static partial void OAuthPruned(ILogger logger, int tokens, int authorizations, int clients);
 
-    [LoggerMessage(EventId = 1022, Level = LogLevel.Warning, Message = "The catalog source refused the gateway identity ({Code}); startup does not retry. Fix the source login or permissions, then restart or refresh from the backoffice.")]
-    public static partial void SourceRejected(ILogger logger, string code);
+    [LoggerMessage(EventId = 1022, Level = LogLevel.Warning, Message = "The catalog source refused the gateway identity ({Code}), attempt {Attempt} of {Limit}; after the limit startup stops retrying. Fix the source login, permissions or database state, then restart or refresh from the backoffice.")]
+    public static partial void SourceRejected(ILogger logger, string code, int attempt, int limit);
 
     [LoggerMessage(EventId = 1023, Level = LogLevel.Information, Message = "Backoffice action {Action} finished with outcome {Outcome}.")]
     public static partial void AdminAction(ILogger logger, string action, string outcome);
 
     [LoggerMessage(EventId = 1024, Level = LogLevel.Warning, Message = "The audit event for backoffice action {Action} could not be stored because the control store is busy.")]
     public static partial void AdminAuditFailed(ILogger logger, string action);
+
+    [LoggerMessage(EventId = 1025, Level = LogLevel.Information, Message = "Catalog startup stopped retrying because the backoffice activated a catalog.")]
+    public static partial void StartupYielded(ILogger logger);
 }

@@ -120,11 +120,15 @@ public sealed class CatalogStartupRunner
         string[] overlayErrors;
         try
         {
-            (overlay, overlayErrors) = await BootstrapOverlayLoader.LoadAsync(inputs, technicalCatalog, cancellationToken).ConfigureAwait(false);
+            (overlay, overlayErrors) = await BootstrapOverlayLoader.LoadEffectiveAsync(dbContext, inputs, technicalCatalog, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return RejectCandidate(active, ["catalog.bootstrapUnreadable"]);
+        }
+        catch (Exception exception) when (IsControlStoreFailure(exception))
+        {
+            return Failure(CatalogStartupOutcome.RetryControlStore, "control-store.unavailable");
         }
 
         if (overlayErrors.Length > 0)
