@@ -40,6 +40,14 @@ internal sealed class GatewayTestHost : WebApplicationFactory<Program>
 
     public LogCapture Logs => capture;
 
+    /// <summary>Disposes the host and closes pooled SQLite connections so a WAL-mode store is checkpointed into its main file.</summary>
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        GC.SuppressFinalize(this);
+    }
+
     /// <summary>Optional service replacements applied after the host's own registrations (set before the first request).</summary>
     public Action<IServiceCollection>? ServiceOverrides { get; set; }
 

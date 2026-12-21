@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenIddict.Abstractions;
@@ -935,6 +936,71 @@ public sealed partial class OAuthFlowTests
         await using var fixture = await OAuthFixture.StartAsync();
         using var response = await fixture.PostJsonAsync("/connect/register", JsonSerializer.Serialize(new { redirect_uris = new[] { "https://x.example/" + new string('a', 2100) } }));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AChunkedRegistrationBodyIsBoundedWhileItIsRead()
+    {
+        await using var fixture = await OAuthFixture.StartAsync();
+        var padding = new string('a', 9000);
+        using var content = new UnknownLengthContent("{\"redirect_uris\":[\"https://x.example/cb\"],\"client_name\":\"" + padding + "\"}");
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+
+        using var response = await fixture.Client.PostAsync("/connect/register", content);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TheControlStoreRunsInWriteAheadLogModeAndItsSidecarsAreOwnerOnly()
+    {
+        using var directory = new OAuthDirectory();
+        await using var fixture = await OAuthFixture.StartAsync(directory);
+        _ = await fixture.RegisterAsync();
+
+        await using var scope = fixture.Host.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<TheSqlODataMcp.Persistence.CatalogStore.ControlStoreDbContext>();
+        var connection = context.Database.GetDbConnection();
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode;";
+        Assert.Equal("wal", Convert.ToString(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture));
+
+        if (!OperatingSystem.IsWindows())
+        {
+            foreach (var sidecar in new[] { directory.DatabasePath + "-wal", directory.DatabasePath + "-shm" }.Where(File.Exists))
+            {
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(sidecar));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TheReadinessAndOAuthGatesIgnorePathCase()
+    {
+        using var directory = new OAuthDirectory();
+        await File.WriteAllTextAsync(directory.DatabasePath + ".keys", "{\"Version\":\"1\",\"MasterKey\":\"AAAA\"}");
+        await using var host = GatewayTestHost.Create(directory.DatabasePath, new FakeCatalogSource(TestCatalog.Create()), settings => settings["Features:JsonApi"] = "true");
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri(Base) });
+        await Task.Delay(TimeSpan.FromSeconds(2));
+
+        foreach (var path in new[] { "/Connect/Authorize", "/.WELL-KNOWN/openid-configuration", "/API/v1/catalog" })
+        {
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        }
+    }
+
+    private sealed class UnknownLengthContent(string text) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) =>
+            stream.WriteAsync(Encoding.UTF8.GetBytes(text)).AsTask();
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 
     [Fact]

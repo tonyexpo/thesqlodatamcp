@@ -41,6 +41,43 @@ public static class ControlStoreMigration
         }
     }
 
+    /// <summary>
+    /// Puts the control store in write-ahead-log mode (persistent in the file). The store is written by the catalog
+    /// startup, the OAuth server, Data Protection and the admin surface at once; in the default rollback-journal mode a
+    /// reader blocks every writer and SQLite answers "database is locked" instantly when two connections both try to
+    /// upgrade, whereas WAL lets readers and one writer proceed together. EF only chooses WAL when it creates the file
+    /// itself, and the gateway pre-creates it to restrict its permissions, so the mode is set explicitly here.
+    /// A backup of a live store must copy the <c>-wal</c>/<c>-shm</c> files with it (or use the SQLite backup API).
+    /// </summary>
+    public static async Task EnableWriteAheadLogAsync(ControlStoreDbContext dbContext, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        var connection = dbContext.Database.GetDbConnection();
+        var wasClosed = connection.State != System.Data.ConnectionState.Open;
+        if (wasClosed)
+        {
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA journal_mode=WAL;";
+            var mode = Convert.ToString(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
+            if (!string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("The control store could not be switched to write-ahead logging.");
+            }
+        }
+        finally
+        {
+            if (wasClosed)
+            {
+                await connection.CloseAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
     private static async Task RemoveStaleLockAsync(ControlStoreDbContext dbContext, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var cutoff = (now - StaleLockAge).ToUniversalTime().ToString(TimestampFormat, CultureInfo.InvariantCulture);

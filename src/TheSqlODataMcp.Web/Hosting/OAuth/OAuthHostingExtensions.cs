@@ -137,9 +137,9 @@ public static class OAuthHostingExtensions
                 return;
             }
 
-            if (!state.IsReady && !path.StartsWithSegments("/health", StringComparison.Ordinal))
+            if (!state.IsReady && !path.StartsWithSegments("/health", StringComparison.OrdinalIgnoreCase))
             {
-                if (path.StartsWithSegments("/api", StringComparison.Ordinal))
+                if (path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
                 {
                     await JsonApiProblems.WriteAsync(context, "gateway.notReady", "The gateway is starting; retry shortly.").ConfigureAwait(false);
                     return;
@@ -176,8 +176,8 @@ public static class OAuthHostingExtensions
     }
 
     private static bool IsOAuthPath(PathString path) =>
-        path.StartsWithSegments("/connect", StringComparison.Ordinal)
-        || path.StartsWithSegments("/.well-known", StringComparison.Ordinal);
+        path.StartsWithSegments("/connect", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWithSegments("/.well-known", StringComparison.OrdinalIgnoreCase);
 
     private static void AddResourceMetadata(HttpResponse response, string metadataUrl)
     {

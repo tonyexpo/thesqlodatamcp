@@ -83,7 +83,16 @@ public sealed class ApprovalTokenStore(ControlStoreDbContext dbContext)
         }
 
         token.MarkUsed(now);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException)
+        {
+            // The use time is bookkeeping: a busy store must not turn a valid approval token into a failed authorization.
+            dbContext.Entry(token).State = EntityState.Detached;
+        }
+
         return new ApprovalTokenGrant(token.Id, token.Name);
     }
 

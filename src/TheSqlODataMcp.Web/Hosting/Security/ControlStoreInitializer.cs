@@ -63,6 +63,7 @@ public sealed class ControlStoreInitializer(
         await using var scope = scopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ControlStoreDbContext>();
         await ControlStoreMigration.MigrateAsync(dbContext, timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        await ControlStoreMigration.EnableWriteAheadLogAsync(dbContext, cancellationToken).ConfigureAwait(false);
 
         var store = new CryptographicKeyStore(dbContext);
         var signingKeys = await store.LoadOrCreateSigningKeysAsync(
@@ -72,6 +73,8 @@ public sealed class ControlStoreInitializer(
 
         keyRing.Load(material, signingKeys);
         FilePermissions.RestrictToOwner(databasePath);
+        FilePermissions.RestrictToOwner(databasePath + "-wal");
+        FilePermissions.RestrictToOwner(databasePath + "-shm");
     }
 }
 
