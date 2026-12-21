@@ -38,7 +38,13 @@ public sealed class CompiledQuery
 public sealed class SqlServerQueryCompiler
 {
     /// <summary>Upper bound for one compiled expression. Caps any construct that repeats its operands.</summary>
-    internal const int MaxSqlLength = 262_144;
+    internal const int MaxSqlLength = 65_536;
+
+    /// <summary>Upper bound for the whole statement, checked while it is assembled (not after).</summary>
+    internal const int MaxStatementLength = 1_048_576;
+
+    /// <summary>SQL Server allows 2,100 RPC parameters; stay below it so validation and execution agree.</summary>
+    internal const int MaxParameters = 2_000;
 
     /// <summary>Longest literal pattern for contains/startsWith/endsWith; escaped LIKE patterns above ~4,000 characters fail on SQL Server.</summary>
     internal const int MaxTextPatternLength = 1_900;
@@ -62,8 +68,18 @@ public sealed class SqlServerQueryCompiler
             builder.Append("DISTINCT ");
         }
 
-        builder.Append(string.Join(", ", context.Plan.Columns.Select(column =>
-            $"{context.Expression(column.Expression)} AS {Quote(column.Alias)}")));
+        var firstColumn = true;
+        foreach (var column in context.Plan.Columns)
+        {
+            if (!firstColumn)
+            {
+                builder.Append(", ");
+            }
+
+            firstColumn = false;
+            builder.Append(context.Expression(column.Expression)).Append(" AS ").Append(Quote(column.Alias));
+            EnforceStatementBudget(builder);
+        }
 
         builder.Append(" FROM ").Append(CompileContext.Source(query.From));
         for (var index = 0; index < query.Joins.Count; index++)
@@ -80,26 +96,36 @@ public sealed class SqlServerQueryCompiler
             {
                 builder.Append(context.RelationshipCondition(index, source));
             }
+
+            EnforceStatementBudget(builder);
         }
 
         if (query.Where is not null)
         {
             builder.Append(" WHERE ").Append(context.Expression(query.Where));
+            EnforceStatementBudget(builder);
         }
 
         if (query.GroupBy.Count > 0)
         {
-            builder.Append(" GROUP BY ").Append(string.Join(", ", query.GroupBy.Select(context.Expression)));
+            builder.Append(" GROUP BY ");
+            for (var index = 0; index < query.GroupBy.Count; index++)
+            {
+                builder.Append(index == 0 ? string.Empty : ", ").Append(context.Expression(query.GroupBy[index]));
+                EnforceStatementBudget(builder);
+            }
         }
 
         if (query.Having is not null)
         {
             builder.Append(" HAVING ").Append(context.Expression(query.Having));
+            EnforceStatementBudget(builder);
         }
 
         if (!forCount)
         {
             builder.Append(context.OrderByClause());
+            EnforceStatementBudget(builder);
             if (query.Page.Offset > 0 || query.Page.Limit > 0)
             {
                 var offset = context.AddParameter(query.Page.Offset, SqlDbType.Int);
@@ -109,6 +135,16 @@ public sealed class SqlServerQueryCompiler
         }
 
         return builder.ToString();
+    }
+
+    private static void EnforceStatementBudget(StringBuilder builder)
+    {
+        if (builder.Length > MaxStatementLength)
+        {
+            throw new SqlServerCompilationException(
+                CqmValidationErrorCodes.LimitExceeded,
+                "The compiled query exceeds the maximum SQL size; simplify or flatten the query.");
+        }
     }
 
     private static string BuildCount(CompileContext context)
@@ -402,8 +438,18 @@ public sealed class SqlServerQueryCompiler
 
         private string AddLiteral(CqmLiteralExpression literal)
         {
-            var (type, value) = Literal(literal);
-            return AddParameter(value, type);
+            (SqlDbType Type, object? Value) converted;
+            try
+            {
+                converted = Literal(literal);
+            }
+            catch (Exception ex) when (ex is FormatException or InvalidOperationException or OverflowException or InvalidCastException or ArgumentException)
+            {
+                // Only the typed-parameter conversion is a caller error; any other exception is a gateway bug.
+                throw new SqlServerCompilationException(CqmValidationErrorCodes.LiteralTypeInvalid, "A literal value cannot be represented as a typed SQL parameter.");
+            }
+
+            return AddParameter(converted.Value, converted.Type);
         }
 
         /// <summary>
@@ -417,6 +463,13 @@ public sealed class SqlServerQueryCompiler
             if (parameterNames.TryGetValue(key, out var existing))
             {
                 return existing;
+            }
+
+            if (parameters.Count >= MaxParameters)
+            {
+                throw new SqlServerCompilationException(
+                    CqmValidationErrorCodes.LimitExceeded,
+                    $"The query needs more than {MaxParameters:N0} distinct parameters; reduce the number of distinct literal values.");
             }
 
             var name = $"@p{parameters.Count.ToString(CultureInfo.InvariantCulture)}";

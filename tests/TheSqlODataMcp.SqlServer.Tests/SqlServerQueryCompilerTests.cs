@@ -161,6 +161,9 @@ public sealed class SqlServerQueryCompilerTests
     }
 
     [Theory]
+    [InlineData("year")]
+    [InlineData("quarter")]
+    [InlineData("month")]
     [InlineData("hour")]
     [InlineData("week")]
     [InlineData("day")]
@@ -191,6 +194,79 @@ public sealed class SqlServerQueryCompilerTests
         var exception = Assert.Throws<SqlServerCompilationException>(() => Compile(Query(select: [Item("t", nested)])));
 
         Assert.Equal(CqmValidationErrorCodes.LimitExceeded, exception.Code);
+    }
+
+    [Fact]
+    public void TheWholeStatementIsBoundedWhileItIsAssembledNotAfter()
+    {
+        // Each item stays under the per-expression cap (six nested minute truncations), but 300 of them
+        // would be tens of MB: the statement budget must stop assembly after a handful of items.
+        CqmExpression Nested()
+        {
+            CqmExpression nested = new CqmFieldExpression("i.InvoiceDate");
+            for (var level = 0; level < 6; level++)
+            {
+                nested = new CqmFunctionExpression(CqmFunction.DateTrunc, [new CqmLiteralExpression(Json("minute")), nested]);
+            }
+
+            return nested;
+        }
+
+        var items = Enumerable.Range(0, 300).Select(index => Item($"t{index}", Nested())).ToArray();
+
+        var exception = Assert.Throws<SqlServerCompilationException>(() => Compile(Query(select: items)));
+
+        Assert.Equal(CqmValidationErrorCodes.LimitExceeded, exception.Code);
+        Assert.Contains("maximum SQL size", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DistinctParametersAreCappedBelowTheSqlServerRpcLimit()
+    {
+        // 99 distinct values per IN list x 21 lists = 2,079 distinct parameters.
+        var lists = Enumerable.Range(0, 21).Select(list =>
+            (CqmExpression)new CqmOperatorExpression(
+                CqmOperator.In,
+                new CqmExpression[] { new CqmFieldExpression("i.InvoiceId") }
+                    .Concat(Enumerable.Range(0, 99).Select(value => new CqmLiteralExpression(Json((list * 100) + value))))
+                    .ToArray())).ToArray();
+
+        var exception = Assert.Throws<SqlServerCompilationException>(() =>
+            Compile(Query(select: [Item("a", "i.InvoiceId")], where: new CqmOperatorExpression(CqmOperator.Or, lists))));
+
+        Assert.Equal(CqmValidationErrorCodes.LimitExceeded, exception.Code);
+        Assert.Contains("parameters", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(CqmOperator.Contains)]
+    [InlineData(CqmOperator.StartsWith)]
+    [InlineData(CqmOperator.EndsWith)]
+    public void TextPatternsAreCappedAtTheLongestLikePatternSqlServerAccepts(CqmOperator op)
+    {
+        CqmQuery WithPattern(int length) => Query(
+            select: [Item("a", "i.InvoiceId")],
+            where: new CqmOperatorExpression(op, [new CqmFieldExpression("i.InvoiceNumber"), new CqmLiteralExpression(Json(new string('x', length)))]));
+
+        var accepted = Compile(WithPattern(1_900));
+        var exception = Assert.Throws<SqlServerCompilationException>(() => Compile(WithPattern(1_901)));
+
+        Assert.Contains("LIKE", accepted.Sql, StringComparison.Ordinal);
+        Assert.Equal(CqmValidationErrorCodes.LimitExceeded, exception.Code);
+    }
+
+    [Fact]
+    public void AnUnrepresentableLiteralIsACompilationErrorNotARawException()
+    {
+        var query = Query(
+            select: [Item("a", "i.InvoiceId")],
+            where: new CqmOperatorExpression(
+                CqmOperator.Eq,
+                [new CqmFieldExpression("i.CustomerId"), new CqmLiteralExpression(JsonDocument.Parse("1e400").RootElement.Clone())]));
+
+        var exception = Assert.Throws<SqlServerCompilationException>(() => Compile(query));
+
+        Assert.Equal(CqmValidationErrorCodes.LiteralTypeInvalid, exception.Code);
     }
 
     [Fact]

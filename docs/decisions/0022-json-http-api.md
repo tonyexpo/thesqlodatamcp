@@ -56,7 +56,9 @@ Values: integers and decimals as JSON numbers, `date` as `yyyy-MM-dd`, `datetime
 
 Problem `type` is `urn:thesqlodatamcp:problem:<code>` (the handoff example's `https://gateway/errors/...` URL and
 `QRY_*` codes were illustrative; the engine's stable `cqm.*` / `execution.*` codes are the contract). `errors[]`
-carries `path`, `code`, `message` (at most 100 entries); `traceId` is the correlation id.
+carries `path`, `code`, `message` (at most 100 entries; `totalErrors` and `truncated` report the real count);
+`traceId` is the correlation id. JSON parser and deserializer text is replaced by fixed public messages for
+`cqm.jsonInvalid` (malformed) and `cqm.deserializationFailed`.
 
 | Status | Codes |
 | --- | --- |
@@ -92,8 +94,13 @@ Markdown are never logged; tests assert it.
 - `contains`, `startsWith` and `endsWith` compile to an escaped `LIKE ... ESCAPE '\'`: `%`, `_`, `[` and `\` in the
   pattern are literal, trailing spaces are significant, an empty pattern matches every non-null value, and matching
   follows the column collation (usually case-insensitive).
-- `dateTrunc` returns `datetime2`, truncates weeks to Monday independently of `@@DATEFIRST`, and cannot overflow for
-  `minute`/`second`.
+- `dateTrunc` returns `datetime2` (a `datetimeoffset` argument keeps its stored wall-clock time and is typed
+  `datetime`), truncates weeks to Monday independently of `@@DATEFIRST`, and cannot overflow for `minute`/`second`.
+  Units up to `hour` reference the argument once; `minute`/`second` reference it three times.
+- Compile-time size bounds return `cqm.limitExceeded` (HTTP 422) from both `/query` and `/query/validate`: one
+  expression at most 65,536 characters, the whole statement at most 1 MiB (checked while it is assembled), at most
+  2,000 distinct parameters (SQL Server allows 2,100), and a literal `contains`/`startsWith`/`endsWith` pattern at most
+  1,900 characters. A conversion failure of a literal is `cqm.literalTypeInvalid`; any other exception is a 500.
 
 ## Consequences
 

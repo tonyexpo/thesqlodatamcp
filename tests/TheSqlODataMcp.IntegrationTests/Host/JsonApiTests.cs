@@ -402,6 +402,26 @@ public sealed class JsonApiTests
     }
 
     [Fact]
+    public async Task NonFiniteFloatingPointValuesSerializeAsNullInsteadOfFailing()
+    {
+        await using var fixture = await ApiFixture.StartAsync(authenticated: true);
+        fixture.Engine.OnExecute = query => QueryExecutionResult.Success(new QueryResultEnvelope(
+            [new QueryResultColumn("d", CanonicalScalarType.Double), new QueryResultColumn("f", CanonicalScalarType.Double)],
+            [[double.NaN, float.PositiveInfinity], [1.5d, 2.5f]],
+            new QueryResultPage(query.Page.Limit, query.Page.Offset, null, false),
+            new QueryResultMetadata(1, "1.0", null)));
+
+        using var response = await fixture.Client.SendAsync(Query(HttpMethod.Post, ValidQuery));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var rows = document.RootElement.GetProperty("rows");
+        Assert.Equal(JsonValueKind.Null, rows[0][0].ValueKind);
+        Assert.Equal(JsonValueKind.Null, rows[0][1].ValueKind);
+        Assert.Equal(1.5, rows[1][0].GetDouble());
+    }
+
+    [Fact]
     public async Task AnUnexpectedEngineExceptionBecomesAGenericServerError()
     {
         await using var fixture = await ApiFixture.StartAsync(authenticated: true);

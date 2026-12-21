@@ -160,15 +160,6 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
         {
             return new Prepared(null, null, queryClass, [new CqmValidationError(ex.Code, "$", ex.Message)]);
         }
-        catch (Exception ex) when (ex is FormatException or InvalidOperationException or OverflowException or InvalidCastException or ArgumentException)
-        {
-            // A literal the typed parameter binder cannot represent (for example an out-of-range number).
-            return new Prepared(
-                null,
-                null,
-                queryClass,
-                [new CqmValidationError(CqmValidationErrorCodes.LiteralTypeInvalid, "$", "A literal value cannot be represented as a typed SQL parameter.")]);
-        }
     }
 
     private sealed record Prepared(CqmPlan? Plan, CompiledQuery? Compiled, QueryClass? Class, IReadOnlyList<CqmValidationError> Errors);
