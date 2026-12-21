@@ -16,6 +16,7 @@ earlier dated reports are in Git history.
 | Q1 fixes | `9e92ca8` | **PASS_WITH_MINORS** | Q1b 2026-12-02: 411 non-SQL, 64 probe assertions, 4/4 real SQL; all six fixes confirmed; Q1b-01/02 (P3 docs/test) closed after the round. |
 | S5–S8 (SQL-03…06) | `352f0e5` | **PASS_WITH_MINORS** | Q2 FAIL on `02d21ca` (2 P1 + 8 P2/P3), Q2b FAIL (DISTINCT 145), Q2c PASS_WITH_MINORS: 433 non-SQL, 3 fixture-static, 6/6 real SQL; Q2c-03 deferred. |
 | SQL-07 (host and lifecycle) | `91d628e` | **PASS_WITH_MINORS** | Q3 FAIL on `bace3d4` (2 P1: URI-form in-memory control store accepted; flaky configuration-test gate), both fixed in `91d628e`; Q3b PASS_WITH_MINORS: 478 non-SQL (10 consecutive full runs), 3 fixture-static, 7/7 real SQL; Q3c delta PASS_WITH_MINORS (two P3 docs notes fixed); Q3-03/05/06/07/09/10/13 and Q3b-06 deferred. |
+| NU1903 pin, SQL-05 compiler P1s, SQL-08 (JSON/HTTP slice) | `83b12f4` | **PASS_WITH_MINORS** | Q4 on `ff9dce5` (1 P1 + 7 P2, fixed in `5bb1356`), Q4b on `5bb1356` (1 P1 + 4 P2, fixed in `83b12f4`), Q4c on `83b12f4`: no P0/P1 after verification (one reviewer P1 re-rated P2 by the verifier). Gates: 531 non-SQL (4 identical runs), 3 fixture-static, 11/11 real SQL serialized, format and links clean, 0 build warnings with NuGet audit on. Q3-05 closed; TS-01 closed for the JSON surface only; Q4c-01…12 deferred. |
 
 ## Open and deferred findings
 
@@ -23,7 +24,7 @@ earlier dated reports are in Git history.
 | --- | --- | --- | --- | --- | --- |
 | TS-02 | P1 | QA 2026-11-02 / `dbe98fb` | `IncludedSchemas`/`ExcludedObjects` SQL-side options, cross-boundary FK behaviour and startup validation. | — | FIXED in S1 |
 | TS-06 | P1 | QA 2026-11-02 / `dbe98fb` | Proxy trust list, empty-admin-token denial, MCP Origin policy, startup validation. | SQL-07 | FIXED in SQL-07 (policy/service tested; endpoint enforcement SQL-13) |
-| TS-01 wiring | P1 | QA 2026-11-02 / `dbe98fb` | `CatalogReadView` must back every public catalog/query surface. | SQL-08/12/13 | OPEN (boundary enforced by SQL-01c) |
+| TS-01 wiring | P1 | QA 2026-11-02 / `dbe98fb` | `CatalogReadView` must back every public catalog/query surface. | SQL-12/13 | PARTIAL — closed for the JSON surface in SQL-08 (host publishes an atomic `ICatalogSnapshot`); OData and MCP remain |
 | TS-05 | P2 | QA 2026-11-02 / `dbe98fb` | Unusual metadata diagnostics and named warnings. | — | FIXED in S1 |
 | REL-NAME | P2 | ADR 0011 audit 2026-08-22 | Overlay vs FK relationship name collision needs a rule. | SQL-04 | DEFERRED |
 | ADR-0014-LIM | P2 | ADR 0014 | Unbounded active-revision materialization; single-caller bootstrap. | SQL-11 | PARTIAL in SQL-07 (single caller enforced by the host); retention deferred |
@@ -63,7 +64,7 @@ earlier dated reports are in Git history.
 | Q3-02 | P1 | Q3 2026-12-02 / `bace3d4` | `GatewayConfigurationTests` was flaky; `WebApplicationFactory` masked the validation error with `ObjectDisposedException`. | — | FIXED in `91d628e` (direct host pipeline; 10 full + 20 configuration runs clean) |
 | Q3-03 | P2 | Q3 2026-12-02 / `bace3d4` | All source failures (including permanent login/permission errors) are classified as transient and retried indefinitely. | SQL-11 | DEFERRED — source health/classification belongs to the backoffice source test |
 | Q3-04 | P2 | Q3 2026-12-02 / `bace3d4` | A control-store path that is a directory was accepted and retried as unavailable. | — | FIXED in `91d628e` |
-| Q3-05 | P2 | Q3 2026-12-02 / `bace3d4` | `Query:MaxAggregates` is validated but never mapped into `CqmQueryLimits`. | SQL-08 | DEFERRED — enforce before queries are exposed |
+| Q3-05 | P2 | Q3 2026-12-02 / `bace3d4` | `Query:MaxAggregates` is validated but never mapped into `CqmQueryLimits`. | — | FIXED in SQL-08 (`CqmLimits.MaxAggregates` enforced in the binder; config wiring test) |
 | Q3-06 | P3 | Q3 2026-12-02 / `bace3d4` | `McpOriginPolicy` is registered but not attached to an endpoint (none exists yet). | SQL-13 | DEFERRED — wire at the MCP endpoint |
 | Q3-07 | P3 | Q3 2026-12-02 / `bace3d4` | Unknown top-level configuration sections are ignored; all nine known sections reject unknown keys. | SQL-16 | DEFERRED — deployment hardening |
 | Q3-08 | P3 | Q3 2026-12-02 / `bace3d4` | `BootstrapFileTooLarge` and two other log events had no call site. | — | FIXED in `91d628e` (unused events removed; file-too-large emitted) |
@@ -79,3 +80,25 @@ earlier dated reports are in Git history.
 | Q3b-05 | P3 | Q3b 2026-12-02 / `91d628e` | Substring `:memory:` detection could reject a legitimate path. | — | FIXED (exact/URI-mode checks) |
 | Q3b-06 | P3 | Q3b 2026-12-02 / `91d628e` | A control-store path with a missing parent directory retries indefinitely. | — | DOCUMENTED as a deliberate trade-off in ADR 0021 |
 | Q1b-02 | P3 | Q1b 2026-12-02 / `9e92ca8` | The named projection error had no automated regression assertion. | — | FIXED (unit test asserts the entity name) |
+| Q4-01 | P1 | Q4 2026-12-21 / `ff9dce5` | Nested `dateTrunc` re-embedded its argument, so the compiled SQL grew exponentially from a small request. | — | FIXED in `5bb1356` (single-reference forms, size bound) |
+| Q4-02 | P2 | Q4 2026-12-21 / `ff9dce5` | `dateTrunc` of `datetimeoffset` silently lost the offset. | — | FIXED in `5bb1356` (typed as `datetime`; offset behaviour documented in ADR 0022) |
+| Q4-03 | P2 | Q4 2026-12-21 / `ff9dce5` | A whitespace-only schema/object part in an entity reference ended in a 500. | — | FIXED in `5bb1356` (binder and route reject it; tests) |
+| Q4-04 | P2 | Q4 2026-12-21 / `ff9dce5` | Problem Details error lists were not capped. | — | FIXED in `5bb1356` (100 entries, `totalErrors`/`truncated`) |
+| Q4-05 | P2 | Q4 2026-12-21 / `ff9dce5` | `Query:MaxAggregates` wiring and the `1e400` literal case were untested or loose; hidden-relationship and `publicGuide` paths had no host test. | — | FIXED in `5bb1356` |
+| Q4-06 | P2 | Q4 2026-12-21 / `ff9dce5` | Long `LIKE` needles failed at SQL Server with a generic error. | — | FIXED in `5bb1356`/`83b12f4` (1,900-character cap → `cqm.limitExceeded`) |
+| Q4b-01 | P1 | Q4b 2026-12-21 / `5bb1356` | The SQL size bound applied per expression, not to the whole statement. | — | FIXED in `83b12f4` (statement budget checked while assembling) |
+| Q4b-02 | P2 | Q4b 2026-12-21 / `5bb1356` | No check against the 2,100-parameter limit of SQL Server. | — | FIXED in `83b12f4` (2,000 distinct parameters → `cqm.limitExceeded`) |
+| Q4b-03 | P2 | Q4b 2026-12-21 / `5bb1356` | A broad `catch` in `Prepare()` could mask gateway bugs as `cqm.literalTypeInvalid`. | — | FIXED in `83b12f4` (conversion errors caught only around literal conversion) |
+| Q4b-04 | P2 | Q4b 2026-12-21 / `5bb1356` | `deserializationFailed` echoed parser text; the NaN/∞ writer guard and the pattern cap were untested outside real SQL. | — | FIXED in `83b12f4` |
+| Q4c-01 | P2 | Q4c 2026-12-21 / `83b12f4` | Alias references in HAVING/ORDER BY re-compile the whole select expression every time (no memoization), and each reference copies a long literal. A request below 1 MiB can burn seconds of CPU and GBs of transient allocation in `Compile()`/`Validate()` before admission; the SQL-text caps do not see it. Reviewer rated P1; the verifier re-rated P2 (pre-existing, deny-by-default means no caller can reach it until SQL-10). Not measured. | SQL-09 | DEFERRED — memoize alias expansion per compile, cache the literal parameter name per node or cap literal length; add a Probe child-process test. Must land before SQL-10 opens the API. |
+| Q4c-02 | P2 | Q4c 2026-12-21 / `83b12f4` | The shipped deny-by-default host wiring is never tested: every JSON test overrides authentication. | SQL-09 | DEFERRED — test an unmodified host (401 + `WWW-Authenticate: Bearer`, engine never called); consider a `FallbackPolicy`. |
+| Q4c-03 | P2 | Q4c 2026-12-21 / `83b12f4` | No test pins `MaxSqlLength` (raising it to 262,144 keeps everything green) and none covers the narrowed `AddLiteral` catch (Date/Guid/Binary/Int16 mismatches). | SQL-09 | DEFERRED — add a limitExceeded test between 64 K and 256 K and typed-literal theory cases. |
+| Q4c-04 | P2 | Q4c 2026-12-21 / `83b12f4` | Real-SQL `dateTrunc` assertions cannot tell minute/second from hour (data at 09:00:00), and no early-date case proves the anchor avoids `DATEDIFF` overflow. | SQL-09 | DEFERRED — seed 09:17:43 and a year-1 value. |
+| Q4c-05 | P2 | Q4c 2026-12-21 / `83b12f4` | Source failures (`execution.failed`, 422/499) are logged as `Query rejected` / `category=validation` at Information; only 5xx reach `Query failed`. The rejected/failed log events are untested. | SQL-09 | DEFERRED — classify by code prefix and add log tests. |
+| Q4c-06 | P3 | Q4c 2026-12-21 / `83b12f4` | The chunked-body test does not prove an undeclared `Content-Length`; TestServer cannot exercise the Kestrel body-size feature. | SQL-15 | DEFERRED — with the Kestrel-socket tests. |
+| Q4c-07 | P3 | Q4c 2026-12-21 / `83b12f4` | `Accept` tie-break returns `application/json` when both types have equal q, contradicting the ADR text; no two-type Accept test. | SQL-09 | DEFERRED — reword ADR or prefer the vendor type. |
+| Q4c-08 | P3 | Q4c 2026-12-21 / `83b12f4` | The handler's own 500 path drops `Accept-Query`; the 500 test does not assert code, header or log event. Client aborts during body read are logged as Error. | SQL-09 | DEFERRED |
+| Q4c-09 | P3 | Q4c 2026-12-21 / `83b12f4` | Body-error tests accept 400 or 422; nested unknown properties and the 499 row are untested. | SQL-09 | DEFERRED |
+| Q4c-10 | P3 | Q4c 2026-12-21 / `83b12f4` | Escaped-`LIKE` integration cases are all negative; no positive control with data that contains `%`, `_` or `[`. | SQL-09 | DEFERRED |
+| Q4c-11 | P3 | Q4c 2026-12-21 / `83b12f4` | Comments say `dateTrunc` minute/second reference the argument twice; the SQL references it three times. | SQL-09 | DEFERRED — comment fix |
+| Q4c-12 | P3 | Q4c 2026-12-21 / `83b12f4` | Deny-by-default is per-endpoint opt-in; a future adapter that forgets `RequireAuthorization` would be anonymous. | SQL-12 | DEFERRED — endpoint-enumeration guard test or `FallbackPolicy` before OData/MCP add routes. |

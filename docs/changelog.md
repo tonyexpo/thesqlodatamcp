@@ -3,6 +3,19 @@
 ## [Unreleased]
 
 ### Changed
+- NU1903 (2026-12-21): `Microsoft.IdentityModel.Tokens` (via OpenIddict) pulled `Microsoft.Bcl.Cryptography` 10.0.2, which
+  NuGet audit flags (GHSA-jhxf-6qff-p2jg) and warnings-as-errors turned into a restore/build failure. Central
+  transitive pinning is enabled and `Microsoft.Bcl.Cryptography` is pinned to 10.0.16; the audit stays on. A test
+  asserts the pin.
+- SQL-05 corrections (2026-12-21): equal literals now share one parameter (grouped/aggregate queries with a repeated
+  literal no longer break at SQL Server); `contains`/`startsWith`/`endsWith` compile to escaped `LIKE ... ESCAPE`
+  (wildcard characters and trailing spaces match literally); `dateTrunc` is exact (Monday-anchored week, minute and
+  second anchored on the value's own date, `datetimeoffset` typed as `datetime`); compiled SQL is bounded per
+  expression (64 K characters), per statement (1 MiB) and per parameter count (2,000), the text pattern is capped
+  at 1,900 characters, and non-finite double literals are rejected. All map to stable `cqm.*` errors.
+- Q3-05 closed: `CqmLimits.MaxAggregates` (default 20) is enforced in the binder across select, having and orderBy and
+  mapped from `Query:MaxAggregates`. `SqlServerExecutionOptions.AdmissionWaitSeconds` (default 10) returns
+  `execution.busy` instead of waiting forever for a permit.
 - SQL-07 merged as PR #8 (`a5d693b`, 2026-12-02) after Q3b/Q3c PASS_WITH_MINORS; `main` now carries the runnable
   host. SQL-08 and the rest of Milestone 3 remain blocked until the owner explicitly authorizes them.
 - GitHub Actions automatic CI disabled (2026-12-02, D-03): the owner's Actions minutes are exhausted, so
@@ -27,6 +40,15 @@
   dated QA reports and queues (kept in Git history); retired `main-qa` (tag `archive/main-qa-2026-11-09`).
 
 ### Added
+- SQL-08 (2026-12-21): JSON/HTTP slice (ADR 0022). `IQueryEngine` seam; atomic catalog snapshot (revision + view);
+  deny-by-default `GatewayApi` policy (401 until SQL-09/10); `GET /api/v1/catalog`, `GET /api/v1/catalog/entities/{name}`,
+  `POST` and `QUERY /api/v1/query` on one handler, `POST /api/v1/query/validate`; vendor media type
+  `application/vnd.ai-data-query.v1+json` or `application/json`; `Accept-Query`; bounded body reads with strict UTF-8;
+  Problem Details with stable codes, at most 100 errors plus `totalErrors`/`truncated`, no echo of caller text, generic
+  500; hidden and absent entities are indistinguishable; `Features:JsonApi` and `Features:HttpQueryMethod` switches.
+  TS-01 is closed for the JSON surface. Local gates on `83b12f4`: 531 non-SQL, 3 fixture-static, 11/11 real SQL
+  (serialized); QA Q4 FAIL, Q4b FAIL, Q4c PASS_WITH_MINORS. The local SQL Server oracle for this delivery was a
+  SQL Server 2025 instance installed in the cloud session.
 - SQL-07 (2026-12-02): runnable ASP.NET Core host with startup-only validation of all nine configuration sections,
   SQLite control-store migration, last-active-revision loading, optional overlay import, source introspection,
   atomic activation through `CatalogBootstrapCoordinator`, exposed-catalog publication and anonymous
