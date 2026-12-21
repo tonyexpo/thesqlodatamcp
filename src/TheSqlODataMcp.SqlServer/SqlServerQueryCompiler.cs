@@ -114,6 +114,7 @@ public sealed class SqlServerQueryCompiler
     private sealed class CompileContext(CqmPlan plan)
     {
         private readonly List<SqlServerParameter> parameters = [];
+        private readonly Dictionary<string, string> parameterNames = new(StringComparer.Ordinal);
 
         public CqmPlan Plan { get; } = plan;
 
@@ -173,9 +174,9 @@ public sealed class SqlServerQueryCompiler
                 CqmOperator.Between => $"({arguments[0]} BETWEEN {arguments[1]} AND {arguments[2]})",
                 CqmOperator.IsNull => $"({arguments[0]} IS NULL)",
                 CqmOperator.IsNotNull => $"({arguments[0]} IS NOT NULL)",
-                CqmOperator.Contains => $"(CHARINDEX({arguments[1]}, {arguments[0]}) > 0)",
-                CqmOperator.StartsWith => $"(LEFT({arguments[0]}, LEN({arguments[1]})) = {arguments[1]})",
-                CqmOperator.EndsWith => $"(RIGHT({arguments[0]}, LEN({arguments[1]})) = {arguments[1]})",
+                CqmOperator.Contains => $"({arguments[0]} LIKE N'%' + {EscapeLikePattern(arguments[1])} + N'%' ESCAPE N'\\')",
+                CqmOperator.StartsWith => $"({arguments[0]} LIKE {EscapeLikePattern(arguments[1])} + N'%' ESCAPE N'\\')",
+                CqmOperator.EndsWith => $"({arguments[0]} LIKE N'%' + {EscapeLikePattern(arguments[1])} ESCAPE N'\\')",
                 CqmOperator.Add => $"({arguments[0]} + {arguments[1]})",
                 CqmOperator.Subtract => $"({arguments[0]} - {arguments[1]})",
                 CqmOperator.Multiply => $"({arguments[0]} * {arguments[1]})",
@@ -200,7 +201,7 @@ public sealed class SqlServerQueryCompiler
                 CqmFunction.Year => $"YEAR({arguments[0]})",
                 CqmFunction.Month => $"MONTH({arguments[0]})",
                 CqmFunction.Day => $"DAY({arguments[0]})",
-                CqmFunction.DateTrunc => $"DATEADD({DateTruncUnit(function.Arguments[0])}, DATEDIFF({DateTruncUnit(function.Arguments[0])}, 0, {arguments[1]}), 0)",
+                CqmFunction.DateTrunc => DateTrunc(DateTruncUnit(function.Arguments[0]), arguments[1]),
                 CqmFunction.Round => arguments.Length == 2 ? $"ROUND({arguments[0]}, {arguments[1]})" : $"ROUND({arguments[0]}, 0)",
                 CqmFunction.Floor => $"FLOOR({arguments[0]})",
                 CqmFunction.Ceiling => $"CEILING({arguments[0]})",
@@ -252,6 +253,34 @@ public sealed class SqlServerQueryCompiler
             return entity?.Fields
                 .FirstOrDefault(candidate => string.Equals(candidate.Physical.Name, field.Field[(separator + 1)..], StringComparison.Ordinal))
                 ?.Physical.CanonicalType;
+        }
+
+        /// <summary>
+        /// Escapes the LIKE metacharacters of a pattern expression with <c>\</c> so caller text can only match
+        /// itself (LIKE keeps trailing spaces significant, unlike <c>=</c> and <c>LEN</c>).
+        /// </summary>
+        private static string EscapeLikePattern(string pattern) =>
+            $"REPLACE(REPLACE(REPLACE(REPLACE(CAST({pattern} AS nvarchar(max)), N'\\', N'\\\\'), N'%', N'\\%'), N'_', N'\\_'), N'[', N'\\[')";
+
+        /// <summary>
+        /// Deterministic truncation to a fixed anchor: independent of <c>@@DATEFIRST</c> (weeks start on Monday),
+        /// without int overflow for minutes/seconds, and always returning <c>datetime2</c>.
+        /// </summary>
+        private static string DateTrunc(string unit, string argument)
+        {
+            const string anchor = "CAST(N'19000101' AS datetime2)";
+            var value = $"CAST({argument} AS datetime2)";
+            switch (unit)
+            {
+                case "year" or "quarter" or "month" or "day":
+                    return $"DATEADD({unit}, DATEDIFF({unit}, {anchor}, {value}), {anchor})";
+                case "week":
+                    var days = $"DATEDIFF(day, {anchor}, {value})";
+                    return $"DATEADD(day, {days} - ((({days}) % 7) + 7) % 7, {anchor})";
+                default:
+                    var day = $"CAST(CAST({argument} AS date) AS datetime2)";
+                    return $"DATEADD({unit}, DATEDIFF({unit}, {day}, {value}), {day})";
+            }
         }
 
         private static string DateTruncUnit(CqmExpression expression)
@@ -342,12 +371,37 @@ public sealed class SqlServerQueryCompiler
             return AddParameter(value, type);
         }
 
+        /// <summary>
+        /// Registers a typed parameter. Equal (type, value) pairs share one name so an expression that appears in
+        /// SELECT, GROUP BY, HAVING and ORDER BY compiles to identical text, which SQL Server requires to
+        /// recognise a grouped expression (error 8120 otherwise).
+        /// </summary>
         public string AddParameter(object? value, SqlDbType type)
         {
+            var key = string.Create(CultureInfo.InvariantCulture, $"{(int)type}|{ValueKey(value)}");
+            if (parameterNames.TryGetValue(key, out var existing))
+            {
+                return existing;
+            }
+
             var name = $"@p{parameters.Count.ToString(CultureInfo.InvariantCulture)}";
             parameters.Add(new SqlServerParameter(name, type, value));
+            parameterNames[key] = name;
             return name;
         }
+
+        private static string ValueKey(object? value) => value switch
+        {
+            null or DBNull => "null",
+            string text => "s:" + text,
+            byte[] bytes => "b:" + Convert.ToBase64String(bytes),
+            DateTime dateTime => "dt:" + dateTime.ToString("O", CultureInfo.InvariantCulture),
+            DateTimeOffset offset => "dto:" + offset.ToString("O", CultureInfo.InvariantCulture),
+            TimeSpan time => "t:" + time.ToString("c", CultureInfo.InvariantCulture),
+            double number => "d:" + number.ToString("R", CultureInfo.InvariantCulture),
+            IFormattable formattable => value.GetType().Name + ":" + formattable.ToString(null, CultureInfo.InvariantCulture),
+            _ => value.GetType().Name + ":" + value,
+        };
 
         private static (SqlDbType Type, object? Value) Literal(CqmLiteralExpression literal)
         {

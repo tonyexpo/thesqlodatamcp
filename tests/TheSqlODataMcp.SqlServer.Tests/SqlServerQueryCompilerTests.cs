@@ -67,8 +67,96 @@ public sealed class SqlServerQueryCompilerTests
                     [new CqmLiteralExpression(Json("month")), new CqmFieldExpression("i.InvoiceDate")]),
             ]));
 
-        Assert.Contains("DATEADD(month, DATEDIFF(month, 0, [i].[InvoiceDate]), 0)", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains("DATEADD(month, DATEDIFF(month, CAST(N'19000101' AS datetime2), CAST([i].[InvoiceDate] AS datetime2)), CAST(N'19000101' AS datetime2))", compiled.Sql, StringComparison.Ordinal);
         Assert.Contains("AVG(CAST([i].[CustomerId] AS decimal(38, 19)))", compiled.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EqualLiteralsShareOneParameterSoGroupedExpressionsCompileToIdenticalText()
+    {
+        CqmExpression bucket() => new CqmOperatorExpression(
+            CqmOperator.Modulo,
+            [new CqmFieldExpression("i.CustomerId"), new CqmLiteralExpression(Json(3))]);
+
+        var compiled = Compile(Query(
+            select: [Item("bucket", bucket()), Item("n", new CqmAggregateExpression(CqmAggregate.Count))],
+            groupBy: [bucket()],
+            orderBy: [new CqmOrderBy(new CqmAliasExpression("bucket"), CqmSortDirection.Asc)],
+            includeTotalCount: true));
+
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Count(compiled.Sql, @"\[i\]\.\[CustomerId\] % @p0"));
+        Assert.DoesNotContain("@p1 ", compiled.Sql.Replace("OFFSET @p1", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Equal(compiled.Parameters.Count, compiled.Parameters.Select(parameter => parameter.Name).Distinct().Count());
+        // The count query reuses the data query's parameters instead of duplicating them.
+        Assert.NotNull(compiled.CountSql);
+        Assert.Contains("@p0", compiled.CountSql, StringComparison.Ordinal);
+        Assert.Equal(3, compiled.Parameters.Count);
+    }
+
+    [Fact]
+    public void DifferentValuesOrTypesNeverShareAParameter()
+    {
+        var compiled = Compile(Query(
+            select: [Item("a", "i.InvoiceId")],
+            where: new CqmOperatorExpression(
+                CqmOperator.Or,
+                [
+                    new CqmOperatorExpression(CqmOperator.Eq, [new CqmFieldExpression("i.InvoiceId"), new CqmLiteralExpression(Json(1))]),
+                    new CqmOperatorExpression(CqmOperator.Eq, [new CqmFieldExpression("i.InvoiceNumber"), new CqmLiteralExpression(Json("1"))]),
+                    new CqmOperatorExpression(CqmOperator.Eq, [new CqmFieldExpression("i.InvoiceId"), new CqmLiteralExpression(Json(2))]),
+                ])));
+
+        Assert.Equal(["@p0", "@p1", "@p2"], compiled.Parameters.Take(3).Select(parameter => parameter.Name));
+        Assert.Equal(SqlDbType.Int, compiled.Parameters[0].Type);
+        Assert.Equal(SqlDbType.NVarChar, compiled.Parameters[1].Type);
+        Assert.Equal(2, compiled.Parameters[2].Value);
+    }
+
+    [Fact]
+    public void TextMatchingUsesEscapedLikeSoPatternsAreLiteral()
+    {
+        var compiled = Compile(Query(
+            select: [Item("a", "i.InvoiceId")],
+            where: new CqmOperatorExpression(
+                CqmOperator.Or,
+                [
+                    new CqmOperatorExpression(CqmOperator.StartsWith, [new CqmFieldExpression("i.InvoiceNumber"), new CqmLiteralExpression(Json("a_b"))]),
+                    new CqmOperatorExpression(CqmOperator.EndsWith, [new CqmFieldExpression("i.InvoiceNumber"), new CqmLiteralExpression(Json("%"))]),
+                    new CqmOperatorExpression(CqmOperator.Contains, [new CqmFieldExpression("i.InvoiceNumber"), new CqmLiteralExpression(Json("[x]"))]),
+                ])));
+
+        Assert.Contains("LIKE REPLACE(REPLACE(REPLACE(REPLACE(CAST(@p0 AS nvarchar(max))", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains("+ N'%' ESCAPE N'\\'", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains("LIKE N'%' + REPLACE(", compiled.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("a_b", compiled.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("CHARINDEX", compiled.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("LEN(", compiled.Sql, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("second")]
+    [InlineData("minute")]
+    [InlineData("hour")]
+    public void SubDayTruncationAnchorsOnTheDateSoDatediffCannotOverflow(string unit)
+    {
+        var compiled = Compile(Query(
+            select: [Item("t", new CqmFunctionExpression(
+                CqmFunction.DateTrunc,
+                [new CqmLiteralExpression(Json(unit)), new CqmFieldExpression("i.InvoiceDate")]))]));
+
+        Assert.Contains($"DATEDIFF({unit}, CAST(CAST([i].[InvoiceDate] AS date) AS datetime2)", compiled.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WeekTruncationDoesNotDependOnDatefirst()
+    {
+        var compiled = Compile(Query(
+            select: [Item("t", new CqmFunctionExpression(
+                CqmFunction.DateTrunc,
+                [new CqmLiteralExpression(Json("week")), new CqmFieldExpression("i.InvoiceDate")]))]));
+
+        Assert.DoesNotContain("DATEDIFF(week", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains("DATEDIFF(day, CAST(N'19000101' AS datetime2)", compiled.Sql, StringComparison.Ordinal);
     }
 
     [Fact]

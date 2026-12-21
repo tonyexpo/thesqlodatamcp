@@ -18,6 +18,9 @@ public sealed class SqlServerExecutionOptions
     public int MaxConcurrentQueries { get; init; } = 8;
 
     public int MaxRows { get; init; } = 10_000;
+
+    /// <summary>How long a request may wait for a free execution permit before it is rejected as busy.</summary>
+    public int AdmissionWaitSeconds { get; init; } = 10;
 }
 
 public sealed class QueryExecutionResult
@@ -57,7 +60,7 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         ArgumentNullException.ThrowIfNull(options);
-        if (options.TimeoutSeconds <= 0 || options.MaxResultBytes <= 0 || options.MaxConcurrentQueries <= 0 || options.MaxRows <= 0)
+        if (options.TimeoutSeconds <= 0 || options.MaxResultBytes <= 0 || options.MaxConcurrentQueries <= 0 || options.MaxRows <= 0 || options.AdmissionWaitSeconds <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "Execution limits must be positive.");
         }
@@ -105,14 +108,25 @@ public sealed class SqlServerQueryExecutor : IDisposable, IAsyncDisposable
         {
             return QueryExecutionResult.Failure(ex.Code, ex.Message);
         }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or OverflowException or InvalidCastException or ArgumentException)
+        {
+            // A literal the typed parameter binder cannot represent (for example an out-of-range number).
+            return QueryExecutionResult.Failure("cqm.literalTypeInvalid", "A literal value cannot be represented as a typed SQL parameter.");
+        }
 
+        bool admitted;
         try
         {
-            await permits.WaitAsync(cancellationToken).ConfigureAwait(false);
+            admitted = await permits.WaitAsync(TimeSpan.FromSeconds(options.AdmissionWaitSeconds), cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             return QueryExecutionResult.Failure("execution.cancelled", "The query was cancelled.");
+        }
+
+        if (!admitted)
+        {
+            return QueryExecutionResult.Failure("execution.busy", "The gateway is at its concurrent query limit; retry shortly.");
         }
 
         try
