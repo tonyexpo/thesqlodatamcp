@@ -171,7 +171,7 @@ public sealed class GatewayConfigurationTests
         return await ProbeStartupAsync(settings);
     }
 
-    private static async Task<string?> ProbeStartupAsync(Dictionary<string, string?> settings)
+    internal static async Task<string?> ProbeStartupAsync(Dictionary<string, string?> settings)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {

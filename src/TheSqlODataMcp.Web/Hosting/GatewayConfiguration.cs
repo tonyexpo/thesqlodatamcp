@@ -26,6 +26,8 @@ public sealed class GatewayOptions
 
     public AdminSection Admin { get; set; } = new();
 
+    public SecuritySection Security { get; set; } = new();
+
     public HostingSection Hosting { get; set; } = new();
 
     public McpSection Mcp { get; set; } = new();
@@ -105,6 +107,15 @@ public sealed class AdminSection
     public string? BootstrapToken { get; set; }
 }
 
+public sealed class SecuritySection
+{
+    /// <summary>
+    /// Optional base64 master secret (32–128 bytes) from the environment or a secret store. When absent a key file is
+    /// created next to the SQLite file with owner-only permissions. The control store never holds this value.
+    /// </summary>
+    public string? MasterKey { get; set; }
+}
+
 public sealed class HostingSection
 {
     /// <summary>Canonical public URL used by OAuth and links. When set it must be https (loopback may use http).</summary>
@@ -160,6 +171,7 @@ public sealed class GatewaySettings
         int defaultPageSize,
         int maxPageSize,
         string? adminBootstrapToken,
+        byte[]? masterKey,
         Uri? publicBaseUrl,
         bool trustForwardedHeaders,
         IReadOnlyList<IPAddress> trustedProxies,
@@ -180,6 +192,7 @@ public sealed class GatewaySettings
         DefaultPageSize = defaultPageSize;
         MaxPageSize = maxPageSize;
         AdminBootstrapToken = adminBootstrapToken;
+        MasterKey = masterKey;
         PublicBaseUrl = publicBaseUrl;
         TrustForwardedHeaders = trustForwardedHeaders;
         TrustedProxies = trustedProxies;
@@ -215,6 +228,15 @@ public sealed class GatewaySettings
     public string? AdminBootstrapToken { get; }
 
     public bool AdminEnabled => AdminBootstrapToken is not null;
+
+    /// <summary>The configured master secret, or null when the key file is used. Never logged or serialized.</summary>
+    public byte[]? MasterKey { get; }
+
+    /// <summary>Absolute path of the SQLite control store file.</summary>
+    public string ControlStoreFilePath => Path.GetFullPath(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(ControlStoreConnectionString).DataSource);
+
+    /// <summary>The key file that holds the master secret when <c>Security:MasterKey</c> is not configured.</summary>
+    public string KeyFilePath => ControlStoreFilePath + ".keys";
 
     public Uri? PublicBaseUrl { get; }
 
@@ -270,6 +292,7 @@ public sealed class GatewaySettings
             options.Query.DefaultPageSize,
             options.Query.MaxPageSize,
             string.IsNullOrWhiteSpace(options.Admin.BootstrapToken) ? null : options.Admin.BootstrapToken,
+            string.IsNullOrWhiteSpace(options.Security.MasterKey) ? null : Convert.FromBase64String(options.Security.MasterKey),
             string.IsNullOrWhiteSpace(options.Hosting.PublicBaseUrl) ? null : new Uri(options.Hosting.PublicBaseUrl, UriKind.Absolute),
             options.Hosting.TrustForwardedHeaders,
             (options.Hosting.TrustedProxies ?? []).Select(IPAddress.Parse).ToArray(),

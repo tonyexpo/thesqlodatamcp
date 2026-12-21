@@ -47,4 +47,10 @@ internal static partial class GatewayLog
 
     [LoggerMessage(EventId = 1014, Level = LogLevel.Information, Message = "Gateway startup stopped because the host is shutting down.")]
     public static partial void StartupStopped(ILogger logger);
+
+    [LoggerMessage(EventId = 1015, Level = LogLevel.Information, Message = "Control store is migrated and the cryptographic key ring is loaded (master key source: {Source}).")]
+    public static partial void ControlStoreReady(ILogger logger, string source);
+
+    [LoggerMessage(EventId = 1016, Level = LogLevel.Warning, Message = "The security store is unavailable ({ExceptionType}); OAuth and the backoffice stay unavailable and initialization retries in {Seconds} seconds.")]
+    public static partial void SecurityStoreUnavailable(ILogger logger, string exceptionType, int seconds);
 }
