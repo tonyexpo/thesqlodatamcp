@@ -521,7 +521,16 @@ public sealed class JsonApiTests
     /// Q4c-12: authorization is opt-in per endpoint, so an adapter that forgets it would be anonymous. Every routed
     /// endpoint must carry authorization metadata except this explicit, reviewed allow-list.
     /// </summary>
-    private static readonly string[] AnonymousRoutes = ["/health/live", "/health/ready"];
+    private static readonly string[] AnonymousRoutes =
+    [
+        "/health/live",
+        "/health/ready",
+        "/connect/authorize",
+        "/connect/token",
+        "/connect/register",
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-protected-resource/{**resource}",
+    ];
 
     [Fact]
     public async Task EveryRoutedEndpointRequiresAuthorizationExceptTheReviewedAnonymousList()
@@ -695,7 +704,11 @@ public sealed class JsonApiTests
         {
             services.AddAuthentication()
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, static _ => { });
-            services.PostConfigure<AuthenticationOptions>(options => options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName);
+            services.PostConfigure<AuthenticationOptions>(options =>
+            {
+                options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
+                options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
+            });
         }
 
         public async ValueTask DisposeAsync()
@@ -722,6 +735,13 @@ public sealed class JsonApiTests
 
             var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, user.ToString())], SchemeName);
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
+        }
+
+        protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+        {
+            Response.StatusCode = (int)HttpStatusCode.Unauthorized;
+            Response.Headers.WWWAuthenticate = "Bearer";
+            return Task.CompletedTask;
         }
     }
 

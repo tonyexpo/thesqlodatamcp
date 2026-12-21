@@ -39,6 +39,7 @@ supersedes the old one and a new row here. The product baseline remains [the han
 | [ADR 0021](decisions/0021-gateway-host-lifecycle.md) | 2026-12-02 | Gateway host lifecycle, readiness, configuration validation, and trust boundary | Accepted (2026-12-02) |
 | [ADR 0022](decisions/0022-json-http-api.md) | 2026-12-21 | JSON/HTTP API contract, deny-by-default access, engine seam, and SQL-05 text/date corrections | Accepted for implementation (SQL-08); owner confirms by merge |
 | [ADR 0023](decisions/0023-control-store-security-state.md) | 2026-12-21 | Security state in the control store: master key/key file, signing keys, Data Protection, approval tokens, audit, REL-NAME | Accepted for implementation (SQL-09); owner confirms by merge |
+| [ADR 0024](decisions/0024-standalone-oauth.md) | 2026-12-21 | Standalone OAuth: approval-token authorization, public-client DCR, reference tokens, resource metadata, revocation | Accepted for implementation (SQL-10); owner confirms by merge |
 
 ## Pending owner decisions
 

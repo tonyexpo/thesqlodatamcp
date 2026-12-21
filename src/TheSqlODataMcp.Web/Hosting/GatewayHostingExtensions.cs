@@ -11,6 +11,8 @@ using TheSqlODataMcp.Protocols.JsonApi;
 using TheSqlODataMcp.SqlServer;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using TheSqlODataMcp.Persistence.Security;
+using OpenIddict.Validation.AspNetCore;
+using TheSqlODataMcp.Web.Hosting.OAuth;
 using TheSqlODataMcp.Web.Hosting.Security;
 
 namespace TheSqlODataMcp.Web.Hosting;
@@ -63,8 +65,9 @@ public static class GatewayHostingExtensions
         services.AddScoped<ApprovalTokenStore>();
         services.AddScoped<AdminAuditStore>();
 
-        // OpenIddict's entities live in the control store (ADR 0023); the server endpoints arrive with SQL-10.
+        // OpenIddict's entities live in the control store (ADR 0023); the server and validation are added below (ADR 0024).
         services.AddOpenIddict().AddCore(core => core.UseEntityFrameworkCore().UseDbContext<ControlStoreDbContext>());
+        services.AddGatewayOAuth();
 
         // Data Protection keys persist in the control store, encrypted with a key derived from the master secret.
         services.AddSingleton<ControlStoreXmlRepository>();
@@ -81,10 +84,10 @@ public static class GatewayHostingExtensions
             return new SqlServerQueryExecutor(settings.SourceConnectionString, settings.ExecutionOptions);
         });
 
-        // Deny by default: data routes require an authenticated principal, and until SQL-09/10 nothing can
-        // authenticate. Hosts (and tests) replace the scheme to prove the success path.
-        services.AddAuthentication(GatewayAccess.DenyScheme)
-            .AddScheme<AuthenticationSchemeOptions, GatewayDenyAuthenticationHandler>(GatewayAccess.DenyScheme, static _ => { });
+        // Deny by default: data routes require an authenticated principal and the only way to obtain one is a valid
+        // OAuth access token (OpenIddict validation). Hosts (and tests) replace the default scheme to prove the
+        // success path.
+        services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
         services.AddAuthorizationBuilder()
             .AddPolicy(GatewayAccess.ApiPolicy, static policy => policy.RequireAuthenticatedUser());
         services.AddSingleton(provider => provider.GetRequiredService<GatewaySettings>().McpOriginPolicy);
@@ -169,6 +172,11 @@ public static class GatewayHealthEndpoints
             var readiness = context.RequestServices.GetRequiredService<GatewayReadiness>();
             var current = readiness.Current;
             context.Response.Headers.CacheControl = "no-store";
+
+            if (current.IsReady && !context.RequestServices.GetRequiredService<GatewayControlStoreState>().IsReady)
+            {
+                current = current with { IsReady = false, Status = "not-ready", Reason = GatewayReadinessReasons.SecurityStoreStarting };
+            }
 
             return current.IsReady
                 ? Results.Json(new

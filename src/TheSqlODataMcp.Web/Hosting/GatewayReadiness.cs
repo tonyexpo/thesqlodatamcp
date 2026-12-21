@@ -8,6 +8,7 @@ namespace TheSqlODataMcp.Web.Hosting;
 public static class GatewayReadinessReasons
 {
     public const string Starting = "starting";
+    public const string SecurityStoreStarting = "security-store-starting";
     public const string ControlStoreUnavailable = "control-store-unavailable";
     public const string SourceUnavailable = "source-unavailable";
     public const string CatalogMissing = "catalog-missing";

@@ -174,6 +174,8 @@ public sealed class GatewaySettings
         byte[]? masterKey,
         Uri? publicBaseUrl,
         bool trustForwardedHeaders,
+        bool allowInsecureHttp,
+        OAuthSection oauth,
         IReadOnlyList<IPAddress> trustedProxies,
         IReadOnlyList<IPNetwork> trustedNetworks,
         int forwardedHeaderLimit,
@@ -195,6 +197,8 @@ public sealed class GatewaySettings
         MasterKey = masterKey;
         PublicBaseUrl = publicBaseUrl;
         TrustForwardedHeaders = trustForwardedHeaders;
+        AllowInsecureHttp = allowInsecureHttp;
+        OAuth = oauth;
         TrustedProxies = trustedProxies;
         TrustedNetworks = trustedNetworks;
         ForwardedHeaderLimit = forwardedHeaderLimit;
@@ -241,6 +245,11 @@ public sealed class GatewaySettings
     public Uri? PublicBaseUrl { get; }
 
     public bool TrustForwardedHeaders { get; }
+
+    /// <summary>Development escape hatch: allow OAuth over plain http on a non-loopback public URL.</summary>
+    public bool AllowInsecureHttp { get; }
+
+    public OAuthSection OAuth { get; }
 
     public IReadOnlyList<IPAddress> TrustedProxies { get; }
 
@@ -295,6 +304,8 @@ public sealed class GatewaySettings
             string.IsNullOrWhiteSpace(options.Security.MasterKey) ? null : Convert.FromBase64String(options.Security.MasterKey),
             string.IsNullOrWhiteSpace(options.Hosting.PublicBaseUrl) ? null : new Uri(options.Hosting.PublicBaseUrl, UriKind.Absolute),
             options.Hosting.TrustForwardedHeaders,
+            options.Hosting.AllowInsecureHttp,
+            options.OAuth,
             (options.Hosting.TrustedProxies ?? []).Select(IPAddress.Parse).ToArray(),
             (options.Hosting.TrustedNetworks ?? []).Select(IPNetwork.Parse).ToArray(),
             options.Hosting.ForwardedHeaderLimit,

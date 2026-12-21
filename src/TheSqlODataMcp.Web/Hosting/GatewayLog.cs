@@ -53,4 +53,19 @@ internal static partial class GatewayLog
 
     [LoggerMessage(EventId = 1016, Level = LogLevel.Warning, Message = "The security store is unavailable ({ExceptionType}); OAuth and the backoffice stay unavailable and initialization retries in {Seconds} seconds.")]
     public static partial void SecurityStoreUnavailable(ILogger logger, string exceptionType, int seconds);
+
+    [LoggerMessage(EventId = 1017, Level = LogLevel.Information, Message = "Dynamic client registered with {RedirectUris} redirect URI(s).")]
+    public static partial void ClientRegistered(ILogger logger, int redirectUris);
+
+    [LoggerMessage(EventId = 1018, Level = LogLevel.Warning, Message = "Dynamic client registration refused: the registration limit of {Limit} is reached.")]
+    public static partial void RegistrationLimitReached(ILogger logger, int limit);
+
+    [LoggerMessage(EventId = 1019, Level = LogLevel.Information, Message = "OAuth authorization granted to client {ClientId} for approval token {ApprovalTokenId}.")]
+    public static partial void AuthorizationGranted(ILogger logger, string clientId, Guid approvalTokenId);
+
+    [LoggerMessage(EventId = 1020, Level = LogLevel.Warning, Message = "OAuth approval refused for client {ClientId}: the approval token was not accepted.")]
+    public static partial void ApprovalRefused(ILogger logger, string clientId);
+
+    [LoggerMessage(EventId = 1021, Level = LogLevel.Information, Message = "OAuth maintenance pruned {Tokens} token(s), {Authorizations} authorization(s) and {Clients} unused client(s).")]
+    public static partial void OAuthPruned(ILogger logger, int tokens, int authorizations, int clients);
 }
