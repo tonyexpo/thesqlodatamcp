@@ -74,12 +74,14 @@ public sealed class SecurityStoreHostTests
         string approvalSecret;
         string protectedPayload;
         string keyId;
+        byte[] signingPrivateKey;
 
         await using (var first = NewHost(directory.DatabasePath))
         {
             await WaitForControlStoreAsync(first);
             keyId = SigningKeyId(first);
             (approvalSecret, protectedPayload) = await CreateStateAsync(first);
+            signingPrivateKey = ((Microsoft.IdentityModel.Tokens.RsaSecurityKey)first.Services.GetRequiredService<GatewayCryptoKeyRing>().SigningKeys[0]).Rsa.ExportPkcs8PrivateKey();
         }
 
         await using (var second = NewHost(directory.DatabasePath))
@@ -92,6 +94,17 @@ public sealed class SecurityStoreHostTests
         Assert.DoesNotContain(approvalSecret, raw, StringComparison.Ordinal);
         Assert.DoesNotContain(MasterKeyBase64(directory.DatabasePath + ".keys"), raw, StringComparison.Ordinal);
         Assert.DoesNotContain("PRIVATE KEY", raw, StringComparison.Ordinal);
+
+        // The Data Protection key ring is stored encrypted: its plaintext XML carries <masterKey> with a <value>.
+        Assert.Contains("DataProtectionKeys", raw, StringComparison.Ordinal);
+        Assert.DoesNotContain("<masterKey", raw, StringComparison.Ordinal);
+        Assert.Contains("<encryptedKey", raw, StringComparison.Ordinal);
+        Assert.DoesNotMatch("<value>(?!v1:)", raw);
+
+        // The RSA signing key is not stored as raw PKCS#8 (DER) nor as its base64 form.
+        var pkcs8 = signingPrivateKey;
+        Assert.DoesNotContain(Latin1(pkcs8[32..96]), raw, StringComparison.Ordinal);
+        Assert.DoesNotContain(Convert.ToBase64String(pkcs8[32..96]), raw, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -246,7 +259,9 @@ public sealed class SecurityStoreHostTests
         var deadline = DateTime.UtcNow + Timeout;
         while (!state.IsReady)
         {
-            Assert.True(DateTime.UtcNow < deadline, "The control store did not become ready in time.");
+            Assert.True(
+                DateTime.UtcNow < deadline,
+                "The control store did not become ready in time. Last log lines: " + string.Join(" | ", host.Logs.Messages.TakeLast(8)));
             await Task.Delay(50);
         }
     }

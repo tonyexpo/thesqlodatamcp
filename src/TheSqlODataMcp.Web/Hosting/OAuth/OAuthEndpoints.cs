@@ -144,6 +144,13 @@ public static class OAuthEndpoints
             return Fail(Errors.InvalidGrant, "The grant is not valid.", token: true);
         }
 
+        // RFC 8707 §2.2: a token request may narrow the resources that were granted but never widen them.
+        var granted = principal.GetResources().ToHashSet(StringComparer.Ordinal);
+        if (request.GetResources().Any(resource => !granted.Contains(resource)))
+        {
+            return Fail(Errors.InvalidTarget, "The resource was not granted by the authorization.", token: true);
+        }
+
         // Revoking the approval token that authorized a session ends the session at the next code exchange/refresh.
         if (!Guid.TryParse(principal.GetClaim(Claims.Subject), out var approvalId)
             || !await approvalTokens.IsUsableAsync(approvalId, timeProvider.GetUtcNow(), context.RequestAborted).ConfigureAwait(false))
@@ -253,6 +260,11 @@ public static class OAuthEndpoints
         var body = new StringBuilder();
         body.Append("<h1>Authorize ").Append(Html(clientName)).Append("</h1>");
         body.Append("<p><strong>").Append(Html(clientName)).Append("</strong> asks for read-only access to the reporting data of this gateway.</p>");
+        if (!string.IsNullOrEmpty(request.RedirectUri))
+        {
+            body.Append("<p>After you approve, the authorization code is sent to <code>").Append(Html(request.RedirectUri)).Append("</code>. Approve only if you recognise this address.</p>");
+        }
+
         body.Append("<p class=\"muted\">Access requested: ").Append(string.Join(", ", scopes.Select(static scope => "<code>" + Html(scope) + "</code>"))).Append("</p>");
         if (error is not null)
         {

@@ -215,13 +215,44 @@ public sealed class ClientRegistrationService(
             return string.Empty;
         }
 
-        var value = new string(element.GetString()!.Where(static character => !char.IsControl(character)).ToArray()).Trim();
+        var value = SanitizeName(element.GetString()!);
         if (value.Length is 0 or > MaxClientNameLength)
         {
             error = $"client_name must be 1-{MaxClientNameLength} characters.";
         }
 
         return value;
+    }
+
+    /// <summary>
+    /// The name is shown on the consent page, so it may not carry control, format (bidi override, zero width), separator
+    /// or unassigned characters, and runs of white space collapse to one space.
+    /// </summary>
+    internal static string SanitizeName(string value)
+    {
+        var builder = new System.Text.StringBuilder(value.Length);
+        var previousSpace = false;
+        foreach (var character in value)
+        {
+            var category = char.GetUnicodeCategory(character);
+            if (category is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator
+                or UnicodeCategory.ParagraphSeparator or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned
+                or UnicodeCategory.Surrogate)
+            {
+                continue;
+            }
+
+            var isSpace = char.IsWhiteSpace(character);
+            if (isSpace && previousSpace)
+            {
+                continue;
+            }
+
+            builder.Append(isSpace ? ' ' : character);
+            previousSpace = isSpace;
+        }
+
+        return builder.ToString().Trim();
     }
 
     private static List<string> ReadRedirectUris(JsonElement body, out string? error)

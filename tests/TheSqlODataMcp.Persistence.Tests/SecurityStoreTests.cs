@@ -10,7 +10,7 @@ public sealed class SecurityStoreTests
     private static readonly DateTimeOffset Now = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task ApprovalTokensStoreOnlyAHashAndRedeemOnce()
+    public async Task ApprovalTokensStoreOnlyAHashAndAreRedeemableUntilRevokedOrExpired()
     {
         await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
         var store = new ApprovalTokenStore(fixture.DbContext);
@@ -142,6 +142,46 @@ public sealed class SecurityStoreTests
         bytes[^1] ^= 0x01;
         Assert.ThrowsAny<CryptographicException>(() => SecretBox.Open("v1:" + Convert.ToBase64String(bytes), key, "ctx"));
         Assert.Throws<ArgumentException>(() => SecretBox.Seal("x"u8, new byte[16], "ctx"));
+    }
+
+    [Fact]
+    public async Task SigningKeyRowsAreBoundToTheirIdentityAndLoadActiveFirstThenNewest()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var kek = RandomNumberGenerator.GetBytes(SecretBox.KeySize);
+        var store = new CryptographicKeyStore(fixture.DbContext);
+        var first = (await store.LoadOrCreateSigningKeysAsync(kek, Now, CancellationToken.None)).Single();
+
+        // Add an older retired key and a newer retired key sealed for their own row ids.
+        async Task<Guid> AddAsync(DateTimeOffset createdAt, bool active)
+        {
+            using var rsa = RSA.Create(2048);
+            var id = Guid.NewGuid();
+            var sealedMaterial = SecretBox.Seal(rsa.ExportPkcs8PrivateKey(), kek, $"signing-key:{id:N}");
+            fixture.DbContext.CryptographicKeys.Add(new StoredCryptographicKey(id, CryptographicKeyStore.SigningPurpose, sealedMaterial, createdAt, active));
+            await fixture.DbContext.SaveChangesAsync();
+            return id;
+        }
+
+        var older = await AddAsync(Now.AddDays(-30), active: false);
+        var newer = await AddAsync(Now.AddDays(-1), active: false);
+
+        var loaded = await store.LoadOrCreateSigningKeysAsync(kek, Now, CancellationToken.None);
+        Assert.Equal([first.Id, newer, older], loaded.Select(static key => key.Id).ToArray());
+        foreach (var key in loaded)
+        {
+            key.Rsa.Dispose();
+        }
+
+        // Moving one row's envelope to another row must not open: the associated data names the row.
+        var rows = await fixture.DbContext.CryptographicKeys.ToListAsync();
+        var donor = rows.Single(row => row.Id == older);
+        var target = rows.Single(row => row.Id == newer);
+        await fixture.DbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE CryptographicKeys SET EncryptedMaterial = {donor.EncryptedMaterial} WHERE Id = {target.Id}");
+        fixture.DbContext.ChangeTracker.Clear();
+        await Assert.ThrowsAnyAsync<CryptographicException>(() => store.LoadOrCreateSigningKeysAsync(kek, Now, CancellationToken.None));
+        first.Rsa.Dispose();
     }
 
     [Fact]

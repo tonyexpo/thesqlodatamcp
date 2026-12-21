@@ -39,12 +39,15 @@ in the backoffice (SQL-11) and hands to the person authorizing a client. The aut
 scope, asks for the token and offers Approve/Deny. The approval token is the only authorization secret; it never grants
 data access by itself and is redeemable repeatedly until it expires or is revoked (one token can connect several
 clients). The grant's subject is the approval-token id, so everything it authorized can be found and revoked together.
+Because registration is anonymous, the page also shows the exact redirect address the code will be sent to, and a client name is
+stripped of control, format (bidi override, zero width), separator and unassigned characters.
 
 Hardening: antiforgery token plus a `SameSite=Strict`, HttpOnly cookie; `Cache-Control: no-store`,
 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and a CSP with no `unsafe-inline` (the stylesheet is allowed by
 hash, there is no script); every protocol parameter (exact redirect URI, PKCE, resource, scope, client) is validated by
 OpenIddict **before** the page renders; a wrong token re-renders the form without saying why; rate limiting of 10 POSTs
-per 5 minutes per remote address on the page (60 per minute on the token endpoint).
+per 5 minutes per remote address on the page, 60 per minute on the token and revocation endpoints; paths match case-insensitively
+and ignore a trailing slash.
 
 ### Tokens
 
@@ -53,7 +56,8 @@ Authorization code (5 minutes), access token (`OAuth:AccessTokenLifetimeMinutes`
 handler checks the token and authorization entries on every request, so a revoked token, grant or client is refused on
 the very next request and after a restart (nothing is cached in memory). The token endpoint re-checks that the approval
 token behind a grant is still usable, so a revoked approval token cannot mint or refresh tokens. A replayed
-authorization code is refused and revokes what its first redemption issued. A refresh token is single-use (rotation).
+authorization code is refused and revokes what its first redemption issued. A refresh token is single-use (rotation, reuse leeway 0). A token request may narrow the resources granted at authorization
+but never widen them (`invalid_target`).
 
 ### Dynamic client registration
 

@@ -25,6 +25,8 @@ public sealed partial class OAuthFlowTests
     private const string Redirect = "http://127.0.0.1:8123/callback";
     private const string Base = "https://gateway.test";
     private static readonly TimeSpan ReadyTimeout = TimeSpan.FromSeconds(20);
+    private static readonly string[] GrantTypes = ["authorization_code", "refresh_token"];
+    private static readonly string[] ResponseTypes = ["code"];
 
     [Fact]
     public async Task TheFullAuthorizationCodeFlowWithPkceReachesTheApi()
@@ -135,12 +137,11 @@ public sealed partial class OAuthFlowTests
 
         var withoutChallenge = $"/connect/authorize?client_id={clientId}&response_type=code&redirect_uri={Uri.EscapeDataString(Redirect)}&state=s";
         using var missing = await fixture.Client.GetAsync(withoutChallenge);
-        Assert.Contains("code_challenge", missing.Headers.Location?.ToString() ?? await missing.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-        Assert.NotEqual(HttpStatusCode.OK, missing.StatusCode);
+        await AssertAuthorizationRefusedAsync(missing, "invalid_request", "code_challenge");
 
         var plain = withoutChallenge + "&code_challenge=" + Pkce.Create().Challenge + "&code_challenge_method=plain";
         using var plainResponse = await fixture.Client.GetAsync(plain);
-        Assert.NotEqual(HttpStatusCode.OK, plainResponse.StatusCode);
+        await AssertAuthorizationRefusedAsync(plainResponse, "invalid_request", "code_challenge_method");
     }
 
     [Fact]
@@ -152,8 +153,8 @@ public sealed partial class OAuthFlowTests
 
         var url = $"/connect/authorize?client_id={clientId}&response_type=code&redirect_uri={Uri.EscapeDataString("http://127.0.0.1:8123/evil")}&state=s&code_challenge={pkce.Challenge}&code_challenge_method=S256";
         using var response = await fixture.Client.GetAsync(url);
-        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
-        Assert.DoesNotContain("evil", response.Headers.Location?.ToString() ?? string.Empty, StringComparison.Ordinal);
+        await AssertAuthorizationRefusedAsync(response, "invalid_request", "redirect_uri");
+        Assert.Null(response.Headers.Location);
     }
 
     [Fact]
@@ -165,12 +166,28 @@ public sealed partial class OAuthFlowTests
 
         var url = $"/connect/authorize?client_id={clientId}&response_type=code&redirect_uri={Uri.EscapeDataString(Redirect)}&state=s&code_challenge={pkce.Challenge}&code_challenge_method=S256&resource={Uri.EscapeDataString("https://other.example/api")}";
         using var response = await fixture.Client.GetAsync(url);
-        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("invalid_target", response.Headers.Location?.ToString() ?? await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        await AssertAuthorizationRefusedAsync(response, "invalid_target", "resource");
+    }
+
+    /// <summary>A refusal is a 400 page or a redirect back to the registered URI carrying the error; never the consent form.</summary>
+    private static async Task AssertAuthorizationRefusedAsync(HttpResponseMessage response, string error, string mentions)
+    {
+        var location = response.Headers.Location?.ToString();
+        var body = await response.Content.ReadAsStringAsync();
+        var evidence = $"{(int)response.StatusCode} {location} {body}";
+        Assert.True(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Redirect or HttpStatusCode.Found, evidence);
+        if (location is not null)
+        {
+            Assert.StartsWith(Redirect, location, StringComparison.Ordinal);
+        }
+
+        Assert.Contains(error, evidence, StringComparison.Ordinal);
+        Assert.Contains(mentions, evidence, StringComparison.Ordinal);
+        Assert.DoesNotContain("approval_token", body, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task ATokenIssuedForAnotherResourceIsNotAcceptedAndOneForThisGatewayIs()
+    public async Task AnAccessTokenForOneEndpointOfThisGatewayIsAcceptedByTheApi()
     {
         await using var fixture = await OAuthFixture.StartAsync();
         var clientId = await fixture.RegisterAsync();
@@ -557,6 +574,341 @@ public sealed partial class OAuthFlowTests
     }
 
     [Fact]
+    public async Task AnAuthorizationCodeExpiresAfterFiveMinutes()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        await using var fixture = await OAuthFixture.StartWithClockAsync(clock);
+        var clientId = await fixture.RegisterAsync();
+        var approval = await fixture.CreateApprovalTokenAsync();
+        var pkce = Pkce.Create();
+        var fresh = await fixture.AuthorizeAsync(clientId, pkce.Challenge, approval.Secret);
+        var stale = await fixture.AuthorizeAsync(clientId, pkce.Challenge, approval.Secret);
+
+        clock.Advance(TimeSpan.FromMinutes(4));
+        using var inTime = await fixture.PostTokenAsync(clientId, fresh, pkce.Verifier);
+        Assert.Equal(HttpStatusCode.OK, inTime.StatusCode);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        using var expired = await fixture.PostTokenAsync(clientId, stale, pkce.Verifier);
+        Assert.Equal(HttpStatusCode.BadRequest, expired.StatusCode);
+        Assert.Equal("invalid_grant", (await GatewayTestHttp.ReadJsonAsync(expired)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task AccessAndRefreshTokensExpireAtTheirConfiguredLifetimes()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        await using var fixture = await OAuthFixture.StartWithClockAsync(clock, settings =>
+        {
+            settings["OAuth:AccessTokenLifetimeMinutes"] = "10";
+            settings["OAuth:RefreshTokenLifetimeDays"] = "2";
+        });
+        var (clientId, access, refresh) = await fixture.SignInAsync();
+
+        clock.Advance(TimeSpan.FromMinutes(9));
+        Assert.Equal(HttpStatusCode.OK, await fixture.CallApiAsync(access));
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Equal(HttpStatusCode.Unauthorized, await fixture.CallApiAsync(access));
+
+        // The refresh token is still good and mints a new access token that works.
+        using var refreshed = await fixture.RefreshAsync(clientId, refresh);
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        var next = await GatewayTestHttp.ReadJsonAsync(refreshed);
+        Assert.Equal(HttpStatusCode.OK, await fixture.CallApiAsync(next.GetProperty("access_token").GetString()!));
+
+        clock.Advance(TimeSpan.FromDays(3));
+        using var expired = await fixture.RefreshAsync(clientId, next.GetProperty("refresh_token").GetString()!);
+        Assert.Equal(HttpStatusCode.BadRequest, expired.StatusCode);
+        Assert.Equal("invalid_grant", (await GatewayTestHttp.ReadJsonAsync(expired)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task AnExpiredApprovalTokenCannotAuthorizeOrRefresh()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        await using var fixture = await OAuthFixture.StartWithClockAsync(clock);
+        var approval = await fixture.CreateApprovalTokenAsync(TimeSpan.FromMinutes(30));
+        var (clientId, _, refresh) = await fixture.SignInAsync(approval.Secret);
+
+        clock.Advance(TimeSpan.FromMinutes(31));
+
+        var outcome = await fixture.TryAuthorizeAsync(await fixture.RegisterAsync(), Pkce.Create().Challenge, approval.Secret);
+        Assert.Null(outcome.Code);
+        using var refreshed = await fixture.RefreshAsync(clientId, refresh);
+        Assert.Equal(HttpStatusCode.BadRequest, refreshed.StatusCode);
+    }
+
+    [Fact]
+    public async Task ARefreshTokenCanBeUsedOnlyOnce()
+    {
+        await using var fixture = await OAuthFixture.StartAsync();
+        var (clientId, _, refresh) = await fixture.SignInAsync();
+
+        using var first = await fixture.RefreshAsync(clientId, refresh);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var rotated = await GatewayTestHttp.ReadJsonAsync(first);
+        Assert.NotEqual(refresh, rotated.GetProperty("refresh_token").GetString());
+
+        using var replay = await fixture.RefreshAsync(clientId, refresh);
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+        Assert.Equal("invalid_grant", (await GatewayTestHttp.ReadJsonAsync(replay)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task TheTokenEndpointRefusesAMismatchedClientRedirectOrResource()
+    {
+        await using var fixture = await OAuthFixture.StartAsync();
+        var clientId = await fixture.RegisterAsync();
+        var otherClient = await fixture.RegisterAsync();
+        var approval = await fixture.CreateApprovalTokenAsync();
+
+        async Task<(string Code, Pkce Pkce)> NewCodeAsync()
+        {
+            var pkce = Pkce.Create();
+            return (await fixture.AuthorizeAsync(clientId, pkce.Challenge, approval.Secret, resource: Base + "/mcp"), pkce);
+        }
+
+        var (code, pkce1) = await NewCodeAsync();
+        using (var wrongClient = await fixture.PostTokenAsync(otherClient, code, pkce1.Verifier, Base + "/mcp"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, wrongClient.StatusCode);
+            Assert.Equal("invalid_grant", (await GatewayTestHttp.ReadJsonAsync(wrongClient)).GetProperty("error").GetString());
+        }
+
+        var (code2, pkce2) = await NewCodeAsync();
+        using (var wrongRedirect = await fixture.PostFormAsync("/connect/token", new()
+        {
+            ["grant_type"] = "authorization_code",
+            ["client_id"] = clientId,
+            ["code"] = code2,
+            ["redirect_uri"] = "http://127.0.0.1:8123/other",
+            ["code_verifier"] = pkce2.Verifier,
+            ["resource"] = Base + "/mcp",
+        }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, wrongRedirect.StatusCode);
+            Assert.Equal("invalid_grant", (await GatewayTestHttp.ReadJsonAsync(wrongRedirect)).GetProperty("error").GetString());
+        }
+
+        var (code3, pkce3) = await NewCodeAsync();
+        using (var wrongResource = await fixture.PostTokenAsync(clientId, code3, pkce3.Verifier, Base + "/odata"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, wrongResource.StatusCode);
+            var error = (await GatewayTestHttp.ReadJsonAsync(wrongResource)).GetProperty("error").GetString();
+            Assert.True(error is "invalid_target" or "invalid_grant", error);
+        }
+
+        using var unknownClient = await fixture.PostTokenAsync("no-such-client", code3, pkce3.Verifier);
+        Assert.Equal(HttpStatusCode.Unauthorized, unknownClient.StatusCode);
+        Assert.Equal("invalid_client", (await GatewayTestHttp.ReadJsonAsync(unknownClient)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task EveryAdministrativeRevocationEndsAccessOnTheNextRequest()
+    {
+        await using var fixture = await OAuthFixture.StartAsync();
+        var approval = await fixture.CreateApprovalTokenAsync();
+
+        async Task<(string ClientId, string Access)> NewSessionAsync()
+        {
+            var (clientId, access, _) = await fixture.SignInAsync(approval.Secret);
+            Assert.Equal(HttpStatusCode.OK, await fixture.CallApiAsync(access));
+            return (clientId, access);
+        }
+
+        // One token.
+        var (clientA, accessA) = await NewSessionAsync();
+        var tokenId = await fixture.FindAccessTokenIdAsync(clientA);
+        Assert.True(await fixture.AdminAsync(admin => admin.RevokeTokenAsync(tokenId, CancellationToken.None)));
+        Assert.Equal(HttpStatusCode.Unauthorized, await fixture.CallApiAsync(accessA));
+
+        // One authorization grant.
+        var (clientB, accessB) = await NewSessionAsync();
+        var grantB = await fixture.AuthorizationIdOfAsync(clientB);
+        Assert.Contains(await fixture.AdminAsync(admin => admin.ListAuthorizationsAsync(CancellationToken.None)), grant => grant.Id == grantB && grant.Status == "valid");
+        Assert.True(await fixture.AdminAsync(admin => admin.RevokeAuthorizationAsync(grantB, CancellationToken.None)));
+        Assert.Equal(HttpStatusCode.Unauthorized, await fixture.CallApiAsync(accessB));
+
+        // Every grant of one client.
+        var (clientC, accessC) = await NewSessionAsync();
+        var applicationC = await fixture.ApplicationIdAsync(clientC);
+        Assert.True(await fixture.AdminAsync(admin => admin.RevokeClientGrantsAsync(applicationC, CancellationToken.None)) >= 1);
+        Assert.Equal(HttpStatusCode.Unauthorized, await fixture.CallApiAsync(accessC));
+
+        // Deleting the client removes it and its sessions.
+        var (clientD, accessD) = await NewSessionAsync();
+        var applicationD = await fixture.ApplicationIdAsync(clientD);
+        Assert.True(await fixture.AdminAsync(admin => admin.DeleteClientAsync(applicationD, CancellationToken.None)));
+        Assert.Equal(HttpStatusCode.Unauthorized, await fixture.CallApiAsync(accessD));
+        var clients = await fixture.AdminAsync(admin => admin.ListClientsAsync(CancellationToken.None));
+        Assert.DoesNotContain(clients, client => client.ClientId == clientD);
+        Assert.Contains(clients, client => client.ClientId == clientA);
+    }
+
+    [Fact]
+    public async Task TheConsentPageShowsTheRedirectTargetAndNeutralizesHostileClientNames()
+    {
+        await using var fixture = await OAuthFixture.StartAsync();
+        var hostile = "<script>alert(1)</script>\u202EClaude \u200BDesktop\u0007";
+        var clientId = await fixture.RegisterNamedAsync(hostile, "https://evil.example/cb?x=1&y=2");
+
+        var url = $"/connect/authorize?client_id={clientId}&response_type=code&redirect_uri={Uri.EscapeDataString("https://evil.example/cb?x=1&y=2")}&state=s&code_challenge={Pkce.Create().Challenge}&code_challenge_method=S256";
+        using var response = await fixture.Client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+
+        Assert.DoesNotContain("<script>", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("&lt;script&gt;", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u202E", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u200B", html, StringComparison.Ordinal);
+        Assert.Contains("Claude Desktop", html, StringComparison.Ordinal);
+        Assert.Contains("is sent to <code>https://evil.example/cb?x=1&amp;y=2</code>", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task IssuedTokensAndCodesAreNeverStoredInPlaintext()
+    {
+        using var directory = new OAuthDirectory();
+        string access;
+        string refresh;
+        await using (var fixture = await OAuthFixture.StartAsync(directory))
+        {
+            (_, access, refresh) = await fixture.SignInAsync();
+            Assert.Equal(HttpStatusCode.OK, await fixture.CallApiAsync(access));
+        }
+
+        var raw = new StringBuilder(Encoding.Latin1.GetString(await File.ReadAllBytesAsync(directory.DatabasePath)));
+        foreach (var sidecar in new[] { directory.DatabasePath + "-wal" })
+        {
+            if (File.Exists(sidecar))
+            {
+                raw.Append(Encoding.Latin1.GetString(await File.ReadAllBytesAsync(sidecar)));
+            }
+        }
+
+        var text = raw.ToString();
+        Assert.Contains("OpenIddictTokens", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(access, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(refresh, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("atk_", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RateLimitsPinTheDocumentedWindowsAndIgnoreCaseAndTrailingSlash()
+    {
+        await using var fixture = await OAuthFixture.StartAsync(settings => settings["OAuth:DynamicRegistrationLimit"] = "10000");
+
+        // Authorization page: 10 POSTs per 5 minutes, whatever the spelling of the path.
+        var statuses = new List<HttpStatusCode>();
+        foreach (var path in Enumerable.Range(0, 12).Select(static index => index % 3 == 0 ? "/connect/authorize" : index % 3 == 1 ? "/Connect/Authorize" : "/connect/authorize/"))
+        {
+            using var response = await fixture.PostFormAsync(path, new() { ["client_id"] = "x" });
+            statuses.Add(response.StatusCode);
+        }
+
+        Assert.Equal(10, statuses.Count(static status => status != HttpStatusCode.TooManyRequests));
+        Assert.Equal([HttpStatusCode.TooManyRequests, HttpStatusCode.TooManyRequests], statuses.TakeLast(2));
+
+        // Token endpoint: 60 per minute.
+        var tokenStatuses = new List<HttpStatusCode>();
+        foreach (var index in Enumerable.Range(0, 62))
+        {
+            using var response = await fixture.PostFormAsync(index % 2 == 0 ? "/connect/token" : "/CONNECT/token", new() { ["grant_type"] = "authorization_code" });
+            tokenStatuses.Add(response.StatusCode);
+        }
+
+        Assert.Equal(60, tokenStatuses.Count(static status => status != HttpStatusCode.TooManyRequests));
+
+        // Registration: 20 per 10 minutes.
+        var registered = 0;
+        var refused = 0;
+        foreach (var index in Enumerable.Range(0, 22))
+        {
+            using var response = await fixture.PostJsonAsync(index % 2 == 0 ? "/connect/register" : "/Connect/Register/", $$"""{"redirect_uris":["https://x.example/{{index}}"]}""");
+            if (response.StatusCode == HttpStatusCode.Created)
+            {
+                registered++;
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+                refused++;
+            }
+        }
+
+        Assert.Equal(20, registered);
+        Assert.Equal(2, refused);
+    }
+
+    [Fact]
+    public async Task ReachingTheRegistrationLimitPrunesAbandonedClientsBeforeRefusing()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        await using var fixture = await OAuthFixture.StartWithClockAsync(clock, settings => settings["OAuth:DynamicRegistrationLimit"] = "2");
+        _ = await fixture.RegisterAsync();
+        _ = await fixture.RegisterAsync();
+
+        using var full = await fixture.PostJsonAsync("/connect/register", """{"redirect_uris":["https://x.example/a"]}""");
+        Assert.Equal(HttpStatusCode.TooManyRequests, full.StatusCode);
+
+        clock.Advance(TimeSpan.FromHours(2));
+        using var afterPrune = await fixture.PostJsonAsync("/connect/register", """{"redirect_uris":["https://x.example/b"]}""");
+        Assert.Equal(HttpStatusCode.Created, afterPrune.StatusCode);
+    }
+
+    [Fact]
+    public async Task MaintenanceRemovesTokensThatAreLongExpired()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        await using var fixture = await OAuthFixture.StartWithClockAsync(clock);
+        _ = await fixture.SignInAsync();
+
+        clock.Advance(TimeSpan.FromDays(60));
+        var maintenance = fixture.Host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<OAuthMaintenanceService>().Single();
+        var pruned = await maintenance.RunOnceAsync(CancellationToken.None);
+
+        Assert.True(pruned.Tokens >= 1, $"Pruned tokens: {pruned.Tokens}");
+    }
+
+    [Theory]
+    [InlineData("http://localhost:8080/cb")]
+    [InlineData("http://127.0.0.1/cb")]
+    [InlineData("http://[::1]:9000/cb")]
+    [InlineData("https://claude.example/cb")]
+    public async Task LoopbackAndHttpsRedirectUrisAreAccepted(string redirect)
+    {
+        await using var fixture = await OAuthFixture.StartAsync();
+        using var response = await fixture.PostJsonAsync("/connect/register", $$"""{"redirect_uris":["{{redirect}}"]}""");
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("http://localhost.evil.example/cb")]
+    [InlineData("http://127.0.0.1.evil.example/cb")]
+    [InlineData("http://localhost@evil.example/cb")]
+    [InlineData("http://example.com/cb")]
+    [InlineData("com.example.app:/cb")]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("data:text/html,x")]
+    [InlineData("/relative/cb")]
+    [InlineData("https://x.example/cb\u0000")]
+    public async Task LookAlikeAndNonWebRedirectUrisAreRefused(string redirect)
+    {
+        await using var fixture = await OAuthFixture.StartAsync();
+        using var response = await fixture.PostJsonAsync("/connect/register", JsonSerializer.Serialize(new { redirect_uris = new[] { redirect } }));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_redirect_uri", (await GatewayTestHttp.ReadJsonAsync(response)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task AnOverlongRedirectUriIsRefused()
+    {
+        await using var fixture = await OAuthFixture.StartAsync();
+        using var response = await fixture.PostJsonAsync("/connect/register", JsonSerializer.Serialize(new { redirect_uris = new[] { "https://x.example/" + new string('a', 2100) } }));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task OAuthRoutesAreAbsentWhenNoPublicUrlIsConfigured()
     {
         using var directory = new OAuthDirectory();
@@ -578,7 +930,7 @@ public sealed partial class OAuthFlowTests
         Assert.Equal(HttpStatusCode.Unauthorized, api.StatusCode);
     }
 
-    private sealed class MutableTimeProvider(DateTimeOffset start) : TimeProvider
+    internal sealed class MutableTimeProvider(DateTimeOffset start) : TimeProvider
     {
         private long offsetTicks;
 
@@ -680,11 +1032,51 @@ public sealed partial class OAuthFlowTests
             return (await GatewayTestHttp.ReadJsonAsync(response)).GetProperty("client_id").GetString()!;
         }
 
-        public async Task<CreatedApprovalToken> CreateApprovalTokenAsync()
+        public async Task<CreatedApprovalToken> CreateApprovalTokenAsync(TimeSpan? lifetime = null)
         {
             await using var scope = Host.Services.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ApprovalTokenStore>();
-            return await store.CreateAsync("test approval", DateTimeOffset.UtcNow, null, CancellationToken.None);
+            var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+            return await store.CreateAsync("test approval", now, lifetime is { } span ? now + span : null, CancellationToken.None);
+        }
+
+        public static async Task<OAuthFixture> StartWithClockAsync(MutableTimeProvider clock, Action<Dictionary<string, string?>>? configure = null) =>
+            await StartAsync(new OAuthDirectory(), configure, owned: true, services: services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(clock);
+            });
+
+        public async Task<string> RegisterNamedAsync(string clientName, string redirect)
+        {
+            using var response = await PostJsonAsync("/connect/register", JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["client_name"] = clientName,
+                ["redirect_uris"] = new[] { redirect },
+                ["token_endpoint_auth_method"] = "none",
+                ["grant_types"] = GrantTypes,
+                ["response_types"] = ResponseTypes,
+            }));
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return (await GatewayTestHttp.ReadJsonAsync(response)).GetProperty("client_id").GetString()!;
+        }
+
+        public Task<HttpResponseMessage> RefreshAsync(string clientId, string refreshToken) =>
+            PostFormAsync("/connect/token", new()
+            {
+                ["grant_type"] = "refresh_token",
+                ["client_id"] = clientId,
+                ["refresh_token"] = refreshToken,
+            });
+
+        public async Task<(string ClientId, string Access, string Refresh)> SignInAsync(string? approvalSecret = null, string? resource = null)
+        {
+            var clientId = await RegisterAsync();
+            var secret = approvalSecret ?? (await CreateApprovalTokenAsync()).Secret;
+            var pkce = Pkce.Create();
+            var code = await AuthorizeAsync(clientId, pkce.Challenge, secret, resource: resource, scope: "reporting:read offline_access");
+            var tokens = await ExchangeAsync(clientId, code, pkce.Verifier, resource);
+            return (clientId, tokens.GetProperty("access_token").GetString()!, tokens.GetProperty("refresh_token").GetString()!);
         }
 
         public async Task RevokeApprovalTokenAsync(Guid id)
@@ -692,6 +1084,53 @@ public sealed partial class OAuthFlowTests
             await using var scope = Host.Services.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ApprovalTokenStore>();
             Assert.True(await store.RevokeAsync(id, DateTimeOffset.UtcNow, CancellationToken.None));
+        }
+
+        public async Task<T> AdminAsync<T>(Func<OAuthAdministration, Task<T>> action)
+        {
+            await using var scope = Host.Services.CreateAsyncScope();
+            return await action(scope.ServiceProvider.GetRequiredService<OAuthAdministration>());
+        }
+
+        public async Task<string> ApplicationIdAsync(string clientId)
+        {
+            await using var scope = Host.Services.CreateAsyncScope();
+            var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+            var application = await applications.FindByClientIdAsync(clientId);
+            return (await applications.GetIdAsync(application!))!;
+        }
+
+        public async Task<string> FindAccessTokenIdAsync(string clientId)
+        {
+            var applicationId = await ApplicationIdAsync(clientId);
+            await using var scope = Host.Services.CreateAsyncScope();
+            var tokens = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
+            var seen = new List<string>();
+            await foreach (var token in tokens.FindByApplicationIdAsync(applicationId))
+            {
+                var type = await tokens.GetTypeAsync(token);
+                var payload = await tokens.GetPayloadAsync(token);
+                seen.Add($"{type}/{(payload is null ? "no-payload" : "payload")}");
+                if (string.Equals(type, OpenIddictConstants.TokenTypeIdentifiers.AccessToken, StringComparison.Ordinal))
+                {
+                    return (await tokens.GetIdAsync(token))!;
+                }
+            }
+
+            throw new InvalidOperationException("No access token entry was found: " + string.Join(", ", seen));
+        }
+
+        public async Task<string> AuthorizationIdOfAsync(string clientId)
+        {
+            var applicationId = await ApplicationIdAsync(clientId);
+            await using var scope = Host.Services.CreateAsyncScope();
+            var authorizations = scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>();
+            await foreach (var authorization in authorizations.FindByApplicationIdAsync(applicationId))
+            {
+                return (await authorizations.GetIdAsync(authorization))!;
+            }
+
+            throw new InvalidOperationException("No authorization entry was found.");
         }
 
         public async Task<int> RevokeApprovalTokenSessionsAsync(Guid id)

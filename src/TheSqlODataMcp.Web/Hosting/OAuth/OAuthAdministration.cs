@@ -126,7 +126,7 @@ public sealed class OAuthAdministration(
         return count;
     }
 
-    /// <summary>Deletes a registered client together with its grants and tokens.</summary>
+    /// <summary>Deletes a registered client together with its grants and tokens (the store cascades).</summary>
     public async Task<bool> DeleteClientAsync(string applicationId, CancellationToken cancellationToken)
     {
         var application = await applications.FindByIdAsync(applicationId, cancellationToken).ConfigureAwait(false);
@@ -135,7 +135,7 @@ public sealed class OAuthAdministration(
             return false;
         }
 
-        await RevokeClientGrantsAsync(applicationId, cancellationToken).ConfigureAwait(false);
+        // The store removes the client's authorizations and tokens with it, so no session of a deleted client survives.
         await applications.DeleteAsync(application, cancellationToken).ConfigureAwait(false);
         return true;
     }

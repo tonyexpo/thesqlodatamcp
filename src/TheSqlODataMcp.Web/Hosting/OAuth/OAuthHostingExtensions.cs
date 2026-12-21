@@ -83,17 +83,18 @@ public static class OAuthHostingExtensions
                 var client = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
                 if (HttpMethods.IsPost(context.Request.Method))
                 {
-                    if (path.Equals(GatewayOAuth.AuthorizePath, StringComparison.Ordinal))
+                    if (path.StartsWithSegments(GatewayOAuth.AuthorizePath, StringComparison.OrdinalIgnoreCase))
                     {
                         return Window("authorize:" + client, AuthorizePostsPerWindow, TimeSpan.FromMinutes(5));
                     }
 
-                    if (path.Equals(GatewayOAuth.RegistrationPath, StringComparison.Ordinal))
+                    if (path.StartsWithSegments(GatewayOAuth.RegistrationPath, StringComparison.OrdinalIgnoreCase))
                     {
                         return Window("register:" + client, RegistrationsPerWindow, TimeSpan.FromMinutes(10));
                     }
 
-                    if (path.Equals(GatewayOAuth.TokenPath, StringComparison.Ordinal))
+                    if (path.StartsWithSegments(GatewayOAuth.TokenPath, StringComparison.OrdinalIgnoreCase)
+                        || path.StartsWithSegments(GatewayOAuth.RevocationPath, StringComparison.OrdinalIgnoreCase))
                     {
                         return Window("token:" + client, TokenRequestsPerWindow, TimeSpan.FromMinutes(1));
                     }

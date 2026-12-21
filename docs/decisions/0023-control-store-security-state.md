@@ -31,7 +31,7 @@ cannot simply be derived from a secret.
 
 | Table | Content |
 | --- | --- |
-| OpenIddict applications, authorizations, scopes, tokens | EF Core stores; reference tokens are stored hashed with an encrypted payload |
+| OpenIddict applications, authorizations, scopes, tokens | EF Core stores; reference tokens are stored by hash (the value handed to the client is never stored); refresh-token payloads are Data Protection protected, access-token payloads are signed (not encrypted) JWTs |
 | `CryptographicKeys` | RSA-2048 OpenIddict signing keys, PKCS#8 encrypted with `SecretBox`; one active, retired keys stay for verification |
 | `DataProtectionKeys` | ASP.NET Core key ring; every element's secret is encrypted by the master-derived key |
 | `ApprovalTokens` | `Id`, `Name`, SHA-256 hash, `CreatedAt`, `ExpiresAt`, `RevokedAt`, `LastUsedAt` |

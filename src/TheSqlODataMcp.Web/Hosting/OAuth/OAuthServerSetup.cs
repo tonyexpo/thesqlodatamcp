@@ -23,6 +23,9 @@ public sealed class OAuthServerSetup(GatewaySettings settings, GatewayCryptoKeyR
         options.CodeChallengeMethods.Clear();
         options.CodeChallengeMethods.Add(OpenIddictConstants.CodeChallengeMethods.Sha256);
 
+        // A refresh token is single use: presenting it again (even inside OpenIddict's default 30 s leeway) is a replay.
+        options.RefreshTokenReuseLeeway = TimeSpan.Zero;
+
         if (settings.PublicBaseUrl is { } baseUrl)
         {
             options.Issuer = new Uri(GatewayOAuth.Canonical(baseUrl), UriKind.Absolute);
