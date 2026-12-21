@@ -41,8 +41,6 @@ supersedes the old one and a new row here. The product baseline remains [the han
 
 ## Pending owner decisions
 
-- Review and merge the SQL-08 delivery (this also accepts the ADR 0022 wire contract).
-- Authorize the next range (SQL-09…).
 - Choose the second desktop MCP client (ADR 0017 item 3); it blocks SQL-13 acceptance only.
 
 See [backlog.md](backlog.md).

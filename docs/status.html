@@ -16,7 +16,7 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}}@media(max-width:520px){.grid{grid-template-columns:1fr}.card,section{padding:15px}th,td{padding:7px 5px}}
 </style></head><body><main>
 <header><div class="topline"><div><div class="eyebrow">Read-only data gateway · updated 2026-12-21</div><h1>thesqlodatamcp</h1>
-<p class="muted">CQM / SQL Server engine + runnable host · MCP, OData, JSON and OAuth planned · Milestone 3</p></div><span class="badge">SQL-08 DONE · AWAITING MERGE</span></div>
+<p class="muted">CQM / SQL Server engine + runnable host · MCP, OData, JSON and OAuth planned · Milestone 3</p></div><span class="badge">SQL-08 MERGED · M4 IN PROGRESS</span></div>
 <p><a href="status.md">status.md</a> · <a href="backlog.md">Backlog</a> · <a href="AI_DATA_GATEWAY_HANDOFF.md">Handoff</a> · <a href="architecture.md">Architecture</a> · <a href="decisions.md">Decisions</a> · <a href="qa-status.md">QA status</a> · <a href="changelog.md">Changelog</a></p></header>
 
 <div class="grid">
@@ -30,14 +30,14 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 <section><h2>Milestones</h2><div class="scroll" tabindex="0" role="region" aria-label="Milestones"><table><thead><tr><th>Milestone</th><th>Steps</th><th>State</th></tr></thead><tbody>
 <tr><td>0–1</td><td>Rebaseline, catalog foundation</td><td class="ok">DONE</td></tr>
 <tr><td>2</td><td>SQL-00 → 01a–d → 02a–d → 03–06</td><td class="ok">DONE</td></tr>
-<tr><td>3</td><td>SQL-07–08 host, JSON API</td><td class="warn">DONE — awaiting merge</td></tr>
+<tr><td>3</td><td>SQL-07–08 host, JSON API</td><td class="warn">DONE (SQL-08 merged, PR #10)</td></tr>
 <tr><td>4</td><td>SQL-09–11 OAuth, backoffice</td><td>PLANNED</td></tr>
 <tr><td>5</td><td>SQL-12–14 OData, MCP, equivalence</td><td>PLANNED</td></tr>
 <tr><td>6</td><td>SQL-15–17 hardening, release</td><td>PLANNED</td></tr>
 </tbody></table></div></section>
 <section><h2>Your queue</h2><table><tbody>
 <tr><td>SQL-08</td><td>DONE — Q4c PASS_WITH_MINORS; ADR 0022 (the API answers 401 until SQL-10)</td></tr>
-<tr><td>Decisions</td><td>Review/merge the SQL-08 delivery; authorize SQL-09; choose the second desktop MCP client</td></tr>
+<tr><td>Decisions</td><td>Choose the second desktop MCP client (blocks SQL-13 acceptance only). Milestone 4 (SQL-09…11) authorized and in progress.</td></tr>
 <tr><td>UAT</td><td>None pending</td></tr>
 </tbody></table></section>
 </div>

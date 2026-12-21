@@ -8,12 +8,12 @@ Current state only; history is in [changelog.md](changelog.md).
 | Item | Value |
 | --- | --- |
 | Milestone | 3 — Host and JSON API |
-| Last implemented work | SQL-08 (JSON/HTTP slice) plus the NU1903 pin and the SQL-05 compiler P1 fixes; candidate `83b12f4` on `claude/inspiring-cannon-x2874p`, pushed, no PR yet |
+| Last implemented work | SQL-08 (JSON/HTTP slice) plus the NU1903 pin and the SQL-05 compiler P1 fixes; merged in PR #10 (`df28a74`, final code `83b12f4`) |
 | Pending QA | None — Q4 FAIL and Q4b FAIL closed by Q4c PASS_WITH_MINORS on `83b12f4` (3 rounds used) |
-| Next steps | SQL-09 only after an explicit owner authorization; its carried-over list starts with Q4c-01 |
-| Owner decision needed | Review/merge the SQL-08 delivery (accepts ADR 0022); authorize SQL-09; choose the second desktop MCP client |
-| Authorized work | SQL-08 range (complete); no further work authorized |
-| `main` on GitHub | `8201e94` — PR #9 (docs sync) merge; the previous delivery PRs are merged |
+| Next steps | SQL-09 (starts with carried-over Q4c-01), then SQL-10 and SQL-11 |
+| Owner decision needed | Choose the second desktop MCP client (ADR 0017 item 3; blocks SQL-13 acceptance only) |
+| Authorized work | Milestone 4 (SQL-09…11), authorized 2026-12-21; not started in this table until a step closes |
+| `main` on GitHub | `df28a74` — PR #10 (SQL-08) merge |
 | Open PRs | None (Dependabot alerts are disabled on the repository; no Dependabot PRs reviewed) |
 
 ## Gates (last verified)
