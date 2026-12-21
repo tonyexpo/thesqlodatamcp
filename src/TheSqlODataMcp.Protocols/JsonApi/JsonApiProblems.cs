@@ -12,6 +12,9 @@ public static class JsonApiProblems
 {
     public const string TypePrefix = "urn:thesqlodatamcp:problem:";
 
+    /// <summary>The most error entries one response lists; <c>totalErrors</c> reports the real count.</summary>
+    public const int MaxReportedErrors = 100;
+
     public static int StatusFor(string code) => code switch
     {
         CqmValidationErrorCodes.JsonInvalid or CqmValidationErrorCodes.SchemaViolation or CqmValidationErrorCodes.DeserializationFailed => StatusCodes.Status400BadRequest,
@@ -66,8 +69,10 @@ public static class JsonApiProblems
         writer.WriteNumber("status", status);
         writer.WriteString("detail", Sanitize(first));
         writer.WriteString("traceId", context.TraceIdentifier);
+        writer.WriteNumber("totalErrors", errors.Count);
+        writer.WriteBoolean("truncated", errors.Count > MaxReportedErrors);
         writer.WriteStartArray("errors");
-        foreach (var error in errors)
+        foreach (var error in errors.Take(MaxReportedErrors))
         {
             writer.WriteStartObject();
             writer.WriteString("path", error.Path);

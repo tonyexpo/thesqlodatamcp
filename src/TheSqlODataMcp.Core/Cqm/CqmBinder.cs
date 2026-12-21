@@ -136,7 +136,8 @@ public static class CqmBinder
         List<CqmValidationError> errors)
     {
         var separator = reference.IndexOf('.', StringComparison.Ordinal);
-        if (separator <= 0 || separator == reference.Length - 1)
+        if (separator <= 0 || separator == reference.Length - 1
+            || string.IsNullOrWhiteSpace(reference[..separator]) || string.IsNullOrWhiteSpace(reference[(separator + 1)..]))
         {
             errors.Add(new CqmValidationError(
                 CqmValidationErrorCodes.EntityReferenceInvalid,

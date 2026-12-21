@@ -188,10 +188,24 @@ internal static class TestCatalogWithHidden
             CatalogObjectKind.Table,
             [new TechnicalField("SecretId", 0, CanonicalScalarType.Int32, new ProviderTypeDetails("int", "int"), isNullable: false)],
             [new CatalogKey("PK_Secrets", ["SecretId"], isPrimary: true)]);
-        return new TechnicalCatalog("1.0", "fixture", [customers, secrets]);
+        var orders = new TechnicalEntity(
+            new PhysicalObjectIdentity("sales", "Orders"),
+            CatalogObjectKind.Table,
+            [
+                new TechnicalField("OrderId", 0, CanonicalScalarType.Int32, new ProviderTypeDetails("int", "int"), isNullable: false),
+                new TechnicalField("CustomerId", 1, CanonicalScalarType.Int32, new ProviderTypeDetails("int", "int"), isNullable: false),
+                new TechnicalField("SecretId", 2, CanonicalScalarType.Int32, new ProviderTypeDetails("int", "int"), isNullable: true),
+            ],
+            [new CatalogKey("PK_Orders", ["OrderId"], isPrimary: true)],
+            relationships:
+            [
+                new CatalogRelationship("FK_Orders_Customer", new PhysicalObjectIdentity("sales", "Customers"), [new RelationshipFieldPair("CustomerId", "CustomerId")]),
+                new CatalogRelationship("FK_Orders_Secret", new PhysicalObjectIdentity("sales", "Secrets"), [new RelationshipFieldPair("SecretId", "SecretId")]),
+            ]);
+        return new TechnicalCatalog("1.0", "fixture", [customers, secrets, orders]);
     }
 
-    public const string HideSecretsOverlay = "---\ncatalogVersion: \"1.0\"\nentities:\n  - source: \"sales.Secrets\"\n    exposed: false\n---\n# Catalog\n";
+    public const string HideSecretsOverlay = "---\ncatalogVersion: \"1.0\"\nname: \"Internal catalog name Secrets\"\ndescription: \"Internal narrative about Secrets\"\npublicGuide: \"Ask about customers and orders.\"\nentities:\n  - source: \"sales.Secrets\"\n    exposed: false\n---\n# Catalog\n";
 }
 
 internal static class GatewayTestDatabase

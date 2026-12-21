@@ -66,6 +66,9 @@ public sealed class SqlServerVocabularyIntegrationTests
                 ("containsBracketIsLiteral", Op(CqmOperator.Contains, name, Lit("[C]")), "1 = 0"),
                 ("startsWithTrailingSpace", Op(CqmOperator.StartsWith, name, Lit("Customer 1 ")), "1 = 0"),
                 ("endsWithLeadingSpaceOnly", Op(CqmOperator.EndsWith, name, Lit(" ")), "1 = 0"),
+                // The longest accepted needle (1,900 characters, up to 3,800 after escaping) still executes.
+                ("longContainsNeedle", Op(CqmOperator.Contains, name, Lit(new string('%', 1900))), "1 = 0"),
+                ("longStartsWithNeedle", Op(CqmOperator.StartsWith, name, Lit(new string('_', 1900))), "1 = 0"),
                 ("emptyPatternMatchesEveryNonNull", Op(CqmOperator.StartsWith, name, Lit("")), "DisplayName IS NOT NULL"),
                 (
                     "arithmeticInPredicate",
@@ -101,6 +104,18 @@ public sealed class SqlServerVocabularyIntegrationTests
                     failures.Add($"{label}: expected {expected}, got {actual}");
                 }
             }
+
+            // One character beyond the cap is a stable validation error rather than a source failure.
+            var tooLong = await executor.ExecuteAsync(
+                new CqmQuery(
+                    new CqmEntitySource("crm.Customers", "c"),
+                    Wide,
+                    select: [Item("n", new CqmAggregateExpression(CqmAggregate.Count))],
+                    where: Op(CqmOperator.Contains, name, Lit(new string('x', 1901)))),
+                snapshot,
+                cancellationToken: timeout.Token);
+            Assert.False(tooLong.Succeeded);
+            Assert.Equal(CqmValidationErrorCodes.LimitExceeded, tooLong.Errors[0].Code);
 
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
         }
@@ -180,6 +195,31 @@ public sealed class SqlServerVocabularyIntegrationTests
             Assert.Equal(220m, Convert.ToDecimal(Value("round"), CultureInfo.InvariantCulture));
             Assert.Equal(220m, Convert.ToDecimal(Value("floor"), CultureInfo.InvariantCulture));
             Assert.Equal(220m, Convert.ToDecimal(Value("ceiling"), CultureInfo.InvariantCulture));
+
+            // A Sunday (invoice 7 = 2024-01-07) belongs to the week that started on Monday 2024-01-01.
+            var sunday = await executor.ExecuteAsync(
+                new CqmQuery(
+                    new CqmEntitySource("sales.Invoices", "i"),
+                    new CqmPage(1, 0),
+                    select: [Item("week", Trunc("week", invoiceDate))],
+                    where: Op(CqmOperator.Eq, Field("i.InvoiceId"), Lit(7))),
+                snapshot,
+                cancellationToken: timeout.Token);
+            Assert.True(sunday.Succeeded, Describe(sunday));
+            Assert.Equal(new DateTime(2024, 1, 1), sunday.Result!.Rows[0][0]);
+
+            // dateTrunc over datetimeoffset keeps the stored wall-clock time and is typed datetime.
+            var offset = await executor.ExecuteAsync(
+                new CqmQuery(
+                    new CqmEntitySource("sales.Payments", "p"),
+                    new CqmPage(1, 0),
+                    select: [Item("day", Trunc("day", Field("p.PaidAt")))],
+                    where: Op(CqmOperator.Eq, Field("p.PaymentId"), Lit(1))),
+                snapshot,
+                cancellationToken: timeout.Token);
+            Assert.True(offset.Succeeded, Describe(offset));
+            Assert.Equal(CanonicalScalarType.DateTime, offset.Result!.Columns[0].Type);
+            Assert.Equal(new DateTime(2024, 1, 3), offset.Result.Rows[0][0]);
 
             Assert.Equal(new DateTime(2024, 1, 1), Value("tYear"));
             Assert.Equal(new DateTime(2024, 1, 1), Value("tQuarter"));

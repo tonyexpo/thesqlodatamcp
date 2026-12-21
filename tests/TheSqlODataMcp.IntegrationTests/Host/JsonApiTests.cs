@@ -77,9 +77,9 @@ public sealed class JsonApiTests
         Assert.DoesNotContain("Secrets", text, StringComparison.Ordinal);
         Assert.DoesNotContain("SecretId", text, StringComparison.Ordinal);
         using var document = JsonDocument.Parse(text);
-        var entity = Assert.Single(document.RootElement.GetProperty("entities").EnumerateArray());
-        Assert.Equal("sales.Customers", entity.GetProperty("name").GetString());
-        Assert.Equal("table", entity.GetProperty("kind").GetString());
+        var entities = document.RootElement.GetProperty("entities").EnumerateArray().ToArray();
+        Assert.Equal(["sales.Customers", "sales.Orders"], entities.Select(entity => entity.GetProperty("name").GetString()));
+        Assert.Equal("table", entities[0].GetProperty("kind").GetString());
         Assert.True(document.RootElement.GetProperty("catalogRevision").GetInt64() > 0);
 
         using var detail = await fixture.Client.GetAsync("/api/v1/catalog/entities/sales.Customers");
@@ -101,6 +101,95 @@ public sealed class JsonApiTests
 
         using var malformed = await fixture.Client.GetAsync("/api/v1/catalog/entities/no-dot");
         Assert.Equal(HttpStatusCode.NotFound, malformed.StatusCode);
+
+        // A relationship to a hidden entity is dropped, and the administrator narrative is not exposed.
+        using var orders = await fixture.Client.GetAsync("/api/v1/catalog/entities/sales.Orders");
+        var ordersText = await orders.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, orders.StatusCode);
+        Assert.DoesNotContain("Secret", ordersText.Replace("SecretId", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        using var ordersDocument = JsonDocument.Parse(ordersText);
+        var relationship = Assert.Single(ordersDocument.RootElement.GetProperty("relationships").EnumerateArray());
+        Assert.Equal("sales.Customers", relationship.GetProperty("target").GetString());
+        Assert.Equal("Ask about customers and orders.", document.RootElement.GetProperty("publicGuide").GetString());
+        Assert.DoesNotContain("narrative", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Internal catalog name", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/catalog/entities/%20.x")]
+    [InlineData("/api/v1/catalog/entities/sales.%20")]
+    public async Task WhitespaceEntityReferencesAreNotFoundNotServerErrors(string route)
+    {
+        await using var fixture = await ApiFixture.StartAsync(authenticated: true);
+
+        using var response = await fixture.Client.GetAsync(route);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await AssertProblem(response, "catalog.entityNotFound");
+
+        foreach (var entity in new[] { " .x", "sales. ", "\t.\t" })
+        {
+            var body = ValidQuery.Replace("sales.Customers", entity, StringComparison.Ordinal);
+            using var query = await fixture.Client.SendAsync(Query(HttpMethod.Post, body, route: "/api/v1/query/validate"));
+            Assert.True((int)query.StatusCode is 400 or 422, $"{entity.Length}:{(int)query.StatusCode}");
+        }
+    }
+
+    [Fact]
+    public async Task ProblemErrorListsAreCappedAtOneHundredEntries()
+    {
+        await using var fixture = await ApiFixture.StartAsync(authenticated: true);
+        var select = string.Join(',', Enumerable.Range(0, 150).Select(i => $"{{\"expression\":{{\"field\":\"c.Missing{i}\"}},\"alias\":\"a{i}\"}}"));
+        var body = $"{{\"version\":\"1.0\",\"from\":{{\"entity\":\"sales.Customers\",\"alias\":\"c\"}},\"select\":[{select}],\"page\":{{\"limit\":1,\"offset\":0}}}}";
+
+        using var response = await fixture.Client.SendAsync(Query(HttpMethod.Post, body, route: "/api/v1/query/validate"));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(100, document.RootElement.GetProperty("errors").GetArrayLength());
+        Assert.Equal(150, document.RootElement.GetProperty("totalErrors").GetInt32());
+        Assert.True(document.RootElement.GetProperty("truncated").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ConfiguredQueryLimitsReachTheJsonSurface()
+    {
+        await using var fixture = await ApiFixture.StartAsync(
+            authenticated: true,
+            configure: settings =>
+            {
+                settings["Query:MaxAggregates"] = "1";
+                settings["Query:MaxGroupByFields"] = "1";
+            });
+        const string TwoAggregates = """
+            {"version":"1.0","from":{"entity":"sales.Customers","alias":"c"},"select":[{"expression":{"aggregate":"count"},"alias":"n"},{"expression":{"aggregate":"maximum","expression":{"field":"c.CustomerId"}},"alias":"m"}],"page":{"limit":1,"offset":0}}
+            """;
+
+        using var response = await fixture.Client.SendAsync(Query(HttpMethod.Post, TwoAggregates, route: "/api/v1/query/validate"));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var error = await AssertProblem(response, "cqm.limitExceeded");
+        Assert.Contains("aggregates", error.GetProperty("message").GetString(), StringComparison.Ordinal);
+
+        const string OneAggregate = """
+            {"version":"1.0","from":{"entity":"sales.Customers","alias":"c"},"select":[{"expression":{"aggregate":"count"},"alias":"n"}],"page":{"limit":1,"offset":0}}
+            """;
+        using var ok = await fixture.Client.SendAsync(Query(HttpMethod.Post, OneAggregate, route: "/api/v1/query/validate"));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnUnrepresentableLiteralIsACleanCqmErrorNotAServerError()
+    {
+        await using var fixture = await ApiFixture.StartAsync(authenticated: true);
+        var body = ValidQuery.Replace(
+            "\"page\"",
+            "\"where\":{\"operator\":\"eq\",\"arguments\":[{\"field\":\"c.CustomerId\"},{\"value\":1e400}]},\"page\"",
+            StringComparison.Ordinal);
+
+        using var response = await fixture.Client.SendAsync(Query(HttpMethod.Post, body, route: "/api/v1/query/validate"));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        await AssertProblem(response, "cqm.literalTypeInvalid");
     }
 
     [Fact]
@@ -438,7 +527,8 @@ public sealed class JsonApiTests
             bool authenticated,
             bool jsonApi = true,
             bool queryMethod = true,
-            bool hideSecrets = false)
+            bool hideSecrets = false,
+            Action<Dictionary<string, string?>>? configure = null)
         {
             var directory = new TemporaryDirectory();
             var engine = new ScriptedQueryEngine();
@@ -455,6 +545,8 @@ public sealed class JsonApiTests
                     {
                         settings["Catalog:BootstrapMarkdownPath"] = overlay;
                     }
+
+                    configure?.Invoke(settings);
                 });
             host.ServiceOverrides = services =>
             {

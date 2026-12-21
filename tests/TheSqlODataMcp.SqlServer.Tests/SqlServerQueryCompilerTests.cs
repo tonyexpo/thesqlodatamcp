@@ -67,7 +67,7 @@ public sealed class SqlServerQueryCompilerTests
                     [new CqmLiteralExpression(Json("month")), new CqmFieldExpression("i.InvoiceDate")]),
             ]));
 
-        Assert.Contains("DATEADD(month, DATEDIFF(month, CAST(N'19000101' AS datetime2), CAST([i].[InvoiceDate] AS datetime2)), CAST(N'19000101' AS datetime2))", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains("DATEADD(month, DATEDIFF(month, CAST(N'00010101' AS datetime2), CAST([i].[InvoiceDate] AS datetime2)), CAST(N'00010101' AS datetime2))", compiled.Sql, StringComparison.Ordinal);
         Assert.Contains("AVG(CAST([i].[CustomerId] AS decimal(38, 19)))", compiled.Sql, StringComparison.Ordinal);
     }
 
@@ -136,7 +136,6 @@ public sealed class SqlServerQueryCompilerTests
     [Theory]
     [InlineData("second")]
     [InlineData("minute")]
-    [InlineData("hour")]
     public void SubDayTruncationAnchorsOnTheDateSoDatediffCannotOverflow(string unit)
     {
         var compiled = Compile(Query(
@@ -156,7 +155,42 @@ public sealed class SqlServerQueryCompilerTests
                 [new CqmLiteralExpression(Json("week")), new CqmFieldExpression("i.InvoiceDate")]))]));
 
         Assert.DoesNotContain("DATEDIFF(week", compiled.Sql, StringComparison.Ordinal);
-        Assert.Contains("DATEDIFF(day, CAST(N'19000101' AS datetime2)", compiled.Sql, StringComparison.Ordinal);
+        Assert.Contains("DATEADD(day, (DATEDIFF(day, CAST(N'00010101' AS datetime2), CAST([i].[InvoiceDate] AS datetime2)) / 7) * 7, CAST(N'00010101' AS datetime2))", compiled.Sql, StringComparison.Ordinal);
+        // The unit is structure: it never becomes a parameter.
+        Assert.DoesNotContain("@p0", compiled.Sql.Replace("OFFSET @p0", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("hour")]
+    [InlineData("week")]
+    [InlineData("day")]
+    public void NestedDateTruncReferencesItsArgumentOnceSoSqlGrowsLinearly(string unit)
+    {
+        CqmExpression nested = new CqmFieldExpression("i.InvoiceDate");
+        for (var level = 0; level < 15; level++)
+        {
+            nested = new CqmFunctionExpression(CqmFunction.DateTrunc, [new CqmLiteralExpression(Json(unit)), nested]);
+        }
+
+        var compiled = Compile(Query(select: [Item("t", nested)]));
+
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(compiled.Sql, @"\[i\]\.\[InvoiceDate\]"));
+        Assert.True(compiled.Sql.Length < 20_000, $"compiled SQL is {compiled.Sql.Length} characters");
+    }
+
+    [Fact]
+    public void SqlThatWouldExplodeIsRefusedWithAStableErrorBeforeItIsAllocated()
+    {
+        // minute/second must reference the value twice; fifteen nested levels would otherwise reach tens of MB.
+        CqmExpression nested = new CqmFieldExpression("i.InvoiceDate");
+        for (var level = 0; level < 19; level++)
+        {
+            nested = new CqmFunctionExpression(CqmFunction.DateTrunc, [new CqmLiteralExpression(Json("second")), nested]);
+        }
+
+        var exception = Assert.Throws<SqlServerCompilationException>(() => Compile(Query(select: [Item("t", nested)])));
+
+        Assert.Equal(CqmValidationErrorCodes.LimitExceeded, exception.Code);
     }
 
     [Fact]

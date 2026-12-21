@@ -92,7 +92,8 @@ public static class JsonApiEndpoints
     {
         var separator = name.IndexOf('.', StringComparison.Ordinal);
         MergedEntity? entity = null;
-        if (separator > 0 && separator < name.Length - 1 && name.Length <= 512)
+        if (separator > 0 && separator < name.Length - 1 && name.Length <= 512
+            && !string.IsNullOrWhiteSpace(name[..separator]) && !string.IsNullOrWhiteSpace(name[(separator + 1)..]))
         {
             entity = snapshot.View.FindEntity(new PhysicalObjectIdentity(name[..separator], name[(separator + 1)..]));
         }

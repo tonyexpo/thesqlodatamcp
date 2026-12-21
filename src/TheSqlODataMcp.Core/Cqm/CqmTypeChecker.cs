@@ -312,7 +312,7 @@ public static class CqmTypeChecker
                 values.Length == 1 && IsTemporal(values[0]) ? new CqmType(CanonicalScalarType.Int32, nullable) : Mismatch(context, path, "year/month/day require a temporal argument."),
             CqmFunction.DateTrunc =>
                 values.Length == 2 && IsValidDateTruncUnit(function.Arguments[0]) && IsTemporal(values[1]) && values[1].Scalar != CanonicalScalarType.Time
-                    ? new CqmType(values[1].Scalar, nullable)
+                    ? new CqmType(values[1].Scalar == CanonicalScalarType.DateTimeOffset ? CanonicalScalarType.DateTime : values[1].Scalar, nullable)
                     : Error(context, CqmValidationErrorCodes.CapabilityUnsupported, path, "dateTrunc requires a supported literal unit and a date/datetime/datetimeoffset argument."),
             CqmFunction.Round =>
                 (values.Length is 1 or 2) && values[0].IsNumeric && (values.Length == 1 || IsInteger(values[1]))
