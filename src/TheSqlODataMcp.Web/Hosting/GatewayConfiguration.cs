@@ -256,6 +256,7 @@ public sealed class GatewaySettings
                     MaxGroupByFields = options.Query.MaxGroupByFields,
                     MaxPageSize = options.Query.MaxPageSize,
                     MaxExpressionDepth = options.Query.MaxExpressionDepth,
+                    MaxAggregates = options.Query.MaxAggregates,
                 },
                 MaxRows = options.Query.MaxRows,
             },

@@ -7,7 +7,10 @@ builder.Services.AddGatewayHosting(builder.Configuration, builder.Environment.Co
 var app = builder.Build();
 
 app.UseForwardedHeaders();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapGatewayHealthEndpoints();
+app.MapGatewayApis();
 
 app.Run();
 

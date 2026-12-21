@@ -136,7 +136,8 @@ public static class CqmBinder
         List<CqmValidationError> errors)
     {
         var separator = reference.IndexOf('.', StringComparison.Ordinal);
-        if (separator <= 0 || separator == reference.Length - 1)
+        if (separator <= 0 || separator == reference.Length - 1
+            || string.IsNullOrWhiteSpace(reference[..separator]) || string.IsNullOrWhiteSpace(reference[(separator + 1)..]))
         {
             errors.Add(new CqmValidationError(
                 CqmValidationErrorCodes.EntityReferenceInvalid,
@@ -337,6 +338,7 @@ public static class CqmBinder
         }
 
         CheckDepth(null, "$.from", structural.MaxExpressionDepth, errors);
+        var depthErrors = errors.Count;
         for (var index = 0; index < query.Joins.Count; index++)
         {
             CheckDepth(query.Joins[index].On, string.Create(CultureInfo.InvariantCulture, $"$.joins[{index}].on"), structural.MaxExpressionDepth, errors);
@@ -358,7 +360,27 @@ public static class CqmBinder
         {
             CheckDepth(query.OrderBy[index].Expression, string.Create(CultureInfo.InvariantCulture, $"$.orderBy[{index}].expression"), structural.MaxExpressionDepth, errors);
         }
+
+        // Q3-05: the aggregate cap is only meaningful (and safe to walk) once the depth is within bounds.
+        if (errors.Count == depthErrors)
+        {
+            var aggregates = query.Select.Sum(item => CountAggregates(item.Expression))
+                + (query.Having is null ? 0 : CountAggregates(query.Having))
+                + query.OrderBy.Sum(item => CountAggregates(item.Expression));
+            if (aggregates > structural.MaxAggregates)
+            {
+                Limit(errors, "$.select", $"The query uses {aggregates} aggregates, above the maximum of {structural.MaxAggregates}.");
+            }
+        }
     }
+
+    private static int CountAggregates(CqmExpression expression) => expression switch
+    {
+        CqmOperatorExpression op => op.Arguments.Sum(CountAggregates),
+        CqmFunctionExpression function => function.Arguments.Sum(CountAggregates),
+        CqmAggregateExpression aggregate => 1 + (aggregate.Expression is null ? 0 : CountAggregates(aggregate.Expression)),
+        _ => 0,
+    };
 
     private static void CheckDepth(CqmExpression? expression, string path, int maximum, List<CqmValidationError> errors)
     {

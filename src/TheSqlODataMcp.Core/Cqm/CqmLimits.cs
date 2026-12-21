@@ -31,6 +31,9 @@ public sealed record CqmLimits
     /// <summary>Maximum number of grouping expressions. Default 12, matching <c>Query:MaxGroupByFields</c>.</summary>
     public int MaxGroupByFields { get; init; } = 12;
 
+    /// <summary>Maximum number of aggregate expressions across select, having and orderBy. Default 20, matching <c>Query:MaxAggregates</c>.</summary>
+    public int MaxAggregates { get; init; } = 20;
+
     /// <summary>Maximum number of ordering keys. Default 12.</summary>
     public int MaxOrderByFields { get; init; } = 12;
 

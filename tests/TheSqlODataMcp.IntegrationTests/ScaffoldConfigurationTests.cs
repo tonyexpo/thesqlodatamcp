@@ -53,6 +53,8 @@ public sealed class ScaffoldConfigurationTests
         Assert.Equal("0.42.0", packageVersions["Markdig"]);
         Assert.Equal("9.5.0", packageVersions["Microsoft.AspNetCore.OData"]);
         Assert.Equal("10.0.13", packageVersions["Microsoft.AspNetCore.Mvc.Testing"]);
+        // Transitive pin (GHSA-jhxf-6qff-p2jg): Microsoft.IdentityModel.Tokens only asks for 10.0.2.
+        Assert.Equal("10.0.16", packageVersions["Microsoft.Bcl.Cryptography"]);
         Assert.Equal("6.1.8", packageVersions["Microsoft.Data.SqlClient"]);
         Assert.Equal("10.0.11", packageVersions["Microsoft.EntityFrameworkCore.Design"]);
         Assert.Equal("10.0.11", packageVersions["Microsoft.EntityFrameworkCore.Sqlite"]);

@@ -3,6 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TheSqlODataMcp.Core.Catalog;
 using TheSqlODataMcp.Persistence.CatalogStore;
+using Microsoft.AspNetCore.Authentication;
+using TheSqlODataMcp.Core.Cqm;
+using TheSqlODataMcp.Protocols.JsonApi;
 using TheSqlODataMcp.SqlServer;
 
 namespace TheSqlODataMcp.Web.Hosting;
@@ -50,6 +53,19 @@ public static class GatewayHostingExtensions
 
         services.AddSingleton<GatewayReadiness>();
         services.AddSingleton<GatewayCatalog>();
+        services.AddSingleton<IApiSnapshotProvider, GatewayApiSnapshotProvider>();
+        services.AddSingleton<IQueryEngine>(provider =>
+        {
+            var settings = provider.GetRequiredService<GatewaySettings>();
+            return new SqlServerQueryExecutor(settings.SourceConnectionString, settings.ExecutionOptions);
+        });
+
+        // Deny by default: data routes require an authenticated principal, and until SQL-09/10 nothing can
+        // authenticate. Hosts (and tests) replace the scheme to prove the success path.
+        services.AddAuthentication(GatewayAccess.DenyScheme)
+            .AddScheme<AuthenticationSchemeOptions, GatewayDenyAuthenticationHandler>(GatewayAccess.DenyScheme, static _ => { });
+        services.AddAuthorizationBuilder()
+            .AddPolicy(GatewayAccess.ApiPolicy, static policy => policy.RequireAuthenticatedUser());
         services.AddSingleton(provider => provider.GetRequiredService<GatewaySettings>().McpOriginPolicy);
         services.AddHostedService<CatalogStartupService>();
 
@@ -87,6 +103,29 @@ public static class GatewayHostingExtensions
         {
             options.KnownIPNetworks.Add(network);
         }
+    }
+}
+
+/// <summary>Maps the feature-gated data adapters. Every route requires the <see cref="GatewayAccess.ApiPolicy"/> policy.</summary>
+public static class GatewayApiEndpoints
+{
+    public static IEndpointRouteBuilder MapGatewayApis(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        var settings = endpoints.ServiceProvider.GetRequiredService<GatewaySettings>();
+
+        if (settings.Features.JsonApi)
+        {
+            endpoints.MapJsonApi(new JsonApiOptions
+            {
+                Limits = settings.QueryLimits.Structural,
+                QueryLimits = settings.QueryLimits,
+                EnableQueryMethod = settings.Features.HttpQueryMethod,
+                AuthorizationPolicy = GatewayAccess.ApiPolicy,
+            });
+        }
+
+        return endpoints;
     }
 }
 

@@ -20,7 +20,7 @@ TS-09 (dotted schema names) stay triaged debt unless a real database needs them.
 `PLANNED` → `IN_PROGRESS` → `IMPLEMENTED_PENDING_QA` → `DONE` (or `DONE — UAT pending`). Also `BLOCKED` (with reason),
 `DEFERRED_BY_OWNER`. Effort S/M/L is relative, not a calendar promise.
 
-## Milestone 2 — CQM and SQL Server query engine (in progress)
+## Milestone 2 — CQM and SQL Server query engine (done)
 
 Milestones 0 (rebaseline) and 1 (catalog foundation) are done; see *Done* below.
 
@@ -71,7 +71,7 @@ identifier ever built from request text. **No host code (SQL-07+) starts before 
 | Step | Depends on | Deliverable and acceptance | Effort |
 | --- | --- | --- | --- |
 | **SQL-07** | SQL-01, SQL-06 | ASP.NET host lifecycle, SQLite migrations, bootstrap/introspection/validation/activation/readiness order (§16), fail-safe configuration and secrets. TS-06: forwarded-header allow-list, PublicBaseUrl/TLS validation, empty bootstrap token = admin disabled, MCP `Origin` policy, each with a startup test. Accept: empty/new/old SQLite, restart, invalid bootstrap, clock rollback, source outage/recovery; live ≠ ready; spoofed forwarding cannot alter auth/issuer. No anonymous data exposure. | L |
-| **SQL-08** | SQL-06, SQL-07 | JSON/HTTP vertical slice (§12): catalog/entity routes, `QUERY` and `POST` on one handler, `/query/validate` without execution, vendor media type, `Accept-Query`, Problem Details. Deny by default until SQL-09/10. Accept: negotiation/method/body/unknown-property errors, hidden metadata denial, real HTTP tests on the host. | M |
+| **SQL-08** | SQL-06, SQL-07 | JSON/HTTP vertical slice (§12): catalog/entity routes, `QUERY` and `POST` on one handler, `/query/validate` without execution, vendor media type, `Accept-Query`, Problem Details. Deny by default until SQL-09/10. Accept: negotiation/method/body/unknown-property errors, hidden metadata denial, real HTTP tests on the host. **State: DONE (ADR 0022, Q4c PASS_WITH_MINORS on `83b12f4`); the surface stays denied until SQL-10.** | M |
 
 ## Milestone 4 — OAuth and backoffice
 
@@ -127,6 +127,15 @@ profile and stable extension contracts. Not pulled into v1 without an owner scop
 
 None pending (Milestone 2 has no owner-only checks).
 
+## UAT — Milestone 3
+
+None pending: the JSON API is denied to every caller until SQL-10 (no authenticated session exists to try), so there is
+no owner-only check yet. The first owner acceptance of the HTTP surface is the SQL-10 OAuth flow.
+
+## UAT — Milestone 5 (planned)
+
+- Choose the second desktop MCP client required by ADR 0017 item 3 (blocks SQL-13 acceptance).
+
 ## Done
 
 | Item | Outcome |
@@ -140,15 +149,16 @@ None pending (Milestone 2 has no owner-only checks).
 | QA0 2026-11-30 | Phase A′ + SQL-01c independently reviewed on `d51c117`: PASS_WITH_MINORS, no P0/P1; 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized. |
 | S0–S4 2026-12-02 | SQL-00 support-matrix ADR; SQL-01a/01b exposure filters and diagnostics; SQL-01d public guide; SQL-02a–02d snapshot binding and limits. Local gates: 412 non-SQL, 3 fixture-static, 4/4 real SQL; QA8-01/02/05 and Q1-01…06 closed. Q1 verdict PASS_WITH_MINORS. |
 | S5–S8 2026-12-02 | SQL-03 normalization/typing/capabilities; SQL-04 analytical shape and explicit joins; SQL-05 parameterized SQL compiler; SQL-06 execution, limits and compact envelope. Local gates: 433 non-SQL, 3 fixture-static, 6/6 real SQL; Q2 FAIL, Q2b FAIL, Q2c PASS_WITH_MINORS on `352f0e5`. |
+| NU1903, SQL-05 P1s, SQL-08 2026-12-21 | Transitive `Microsoft.Bcl.Cryptography` pin (10.0.16) clears the audit failure; the SQL compiler shares equal literal parameters and emits escaped `LIKE` and anchored `dateTrunc` with statement/parameter/pattern size caps; `IQueryEngine`, deny-by-default `GatewayApi` policy, atomic catalog snapshot, `GET /api/v1/catalog[/entities/{name}]`, `POST`/`QUERY /api/v1/query[/validate]`, Problem Details (ADR 0022); Q3-05 closed. Local gates: 531 non-SQL, 3 fixture-static, 11/11 real SQL; Q4 FAIL, Q4b FAIL, Q4c PASS_WITH_MINORS on `83b12f4`. |
 | SQL-07 2026-12-02 | Runnable ASP.NET host: validated configuration, SQLite migration, last-active bootstrap, overlay import, introspection, atomic activation, exposed catalog, live/ready endpoints and the TS-06 trust boundary. Local gates: 478 non-SQL (10 consecutive runs), 3 fixture-static, 7/7 real SQL; Q3 FAIL, Q3b PASS_WITH_MINORS on `91d628e` (ADR 0021). |
 
 ## Carried over
 
 Open deferred findings only, under the step that must handle them first: ID · severity · origin · SHA · description.
 
-- **SQL-08/12/13:** TS-01 wiring · P1 · QA 2026-11-02 · `dbe98fb` · wire `CatalogReadView` into every public catalog and
-  query surface (boundary already enforced by SQL-01c).
-- **SQL-04:** REL-NAME · P2 · ADR 0011 audit 2026-08-22 · — · an overlay relationship may share its `Name` with an
+- **SQL-12/13:** TS-01 wiring · P1 · QA 2026-11-02 · `dbe98fb` · JSON surface done in SQL-08; wire `CatalogReadView`/`ICatalogSnapshot`
+  into the OData and MCP surfaces (boundary already enforced by SQL-01c).
+- **SQL-09:** REL-NAME · P2 · ADR 0011 audit 2026-08-22 · — · an overlay relationship may share its `Name` with an
   FK-discovered one (dedup by name + provenance); named-relationship join resolution needs an explicit rule first.
 - **SQL-11:** ADR-0014-LIM · P2 · ADR 0014 · — · `GetActiveAsync` still carries every activated revision with no
   retention; the host is now the single bootstrap caller. Add retention/pruning with the recovery/refresh surface.
@@ -156,8 +166,6 @@ Open deferred findings only, under the step that must handle them first: ID · s
   and security-test a bounded registration endpoint (redirect URI, client type, rate, resource validation).
 - **SQL-15:** TS-08/09/10 · P3 · QA 2026-11-02 · `dbe98fb` · ordinal hash policy, dotted identifiers, supply-chain
   automation — triaged design debt, reopen only on real evidence.
-- **SQL-08:** Q3-05 · P2 · Q3 2026-12-02 · `bace3d4` · `Query:MaxAggregates` is validated but not mapped into
-  `CqmQueryLimits`; enforce the aggregate cap before queries become reachable.
 - **SQL-09:** Q3-09 · P3 · Q3 2026-12-02 · `bace3d4` · restrict the SQLite control-store file permissions before
   OAuth keys and approval-token hashes are stored.
 - **SQL-11:** Q3-03 · P2 · Q3 2026-12-02 · `bace3d4` · classify permanent source errors (login/permission) apart
@@ -171,3 +179,21 @@ Open deferred findings only, under the step that must handle them first: ID · s
   a per-thread schema. Correct during hardening.
 - **SQL-15:** Q2c-03 · P3 · Q2c 2026-12-02 · `352f0e5` · DISTINCT with an explicit order key on a non-selected column
   reaches SQL Server and fails generically; return a stable `cqm.*` validation error.
+- **SQL-09 (before SQL-10 exposes the API):** Q4c-01 · P2 · Q4c 2026-12-21 · `83b12f4` · memoize alias expansion in the
+  compiler and bound literal copies (cache the parameter name per literal node or cap literal length); alias fan-out
+  in HAVING/ORDER BY amplifies CPU and allocation before admission. Add a Probe child-process test.
+- **SQL-09:** Q4c-02 · P2 · Q4c · `83b12f4` · test the unmodified deny-by-default host (401 + `WWW-Authenticate`).
+- **SQL-09:** Q4c-03 · P2 · Q4c · `83b12f4` · tests that pin `MaxSqlLength` and the typed-literal conversion catch.
+- **SQL-09:** Q4c-04 · P2 · Q4c · `83b12f4` · real-SQL `dateTrunc` assertions that distinguish minute/second from hour,
+  plus an early-date case.
+- **SQL-09:** Q4c-05 · P2 · Q4c · `83b12f4` · log source failures as execution failures, not validation; add log tests.
+- **SQL-09:** Q4c-07…11 · P3 · Q4c · `83b12f4` · `Accept` tie-break vs ADR wording; `Accept-Query` and code on the handler's
+  500 path and client-abort logging; exact statuses and nested unknown-property cases in body-error tests; positive
+  `LIKE` controls with `%`, `_`, `[` data; `dateTrunc` comment says twice, SQL references the argument three times.
+- **SQL-12:** Q4c-12 · P3 · Q4c · `83b12f4` · guard test or `FallbackPolicy` so a new adapter cannot be anonymous by omission.
+- **SQL-15:** Q4c-06 · P3 · Q4c · `83b12f4` · Kestrel-bound test for undeclared-length request bodies.
+- **SQL-09 (accepted limits, from QA rounds):** `Accept` `q=0` exclusions, typed NULL literal always `NVarChar`,
+  `Accept-Query` missing on framework 401/405/500, every `BadHttpRequestException` mapped to 413, no admission control for
+  validate/body parsing, `IsIntegerExpression` syntactic only, `LIKE` patterns from non-literals not capped,
+  `Query:DefaultPageSize` unused (page is required), `AdmissionWaitSeconds` not configurable, HEAD/OPTIONS/trailing-slash
+  tests, shallow `CatalogBoundaryTests`.

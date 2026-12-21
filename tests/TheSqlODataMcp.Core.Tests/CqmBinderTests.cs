@@ -139,6 +139,28 @@ public sealed class CqmBinderTests
     }
 
     [Fact]
+    public void AggregateCountIsBoundedAcrossSelectHavingAndOrderBy()
+    {
+        // Q3-05: Query:MaxAggregates reaches the binder, so the cap holds on every adapter.
+        var limits = new CqmQueryLimits { Structural = CqmLimits.Default with { MaxAggregates = 2 } };
+        CqmSelectItem Count(string alias) => new(new CqmAggregateExpression(CqmAggregate.Count), alias);
+
+        var within = CqmBinder.Bind(Query(select: [Count("a"), Count("b")]), Snapshot(), limits);
+        var select = CqmBinder.Bind(Query(select: [Count("a"), Count("b"), Count("c")]), Snapshot(), limits);
+        var spread = CqmBinder.Bind(
+            Query(
+                select: [Count("a"), Count("b")],
+                having: new CqmOperatorExpression(CqmOperator.Gt, [new CqmAggregateExpression(CqmAggregate.Count), new CqmLiteralExpression(NewtonsoftLike(1))])),
+            Snapshot(),
+            limits);
+
+        Assert.True(within.Succeeded, string.Join("; ", within.Errors));
+        Assert.Equal(CqmValidationErrorCodes.LimitExceeded, Assert.Single(select.Errors).Code);
+        Assert.Contains("aggregates", Assert.Single(select.Errors).Message, StringComparison.Ordinal);
+        Assert.Equal(CqmValidationErrorCodes.LimitExceeded, Assert.Single(spread.Errors).Code);
+    }
+
+    [Fact]
     public void ExpressionDepthIsBounded()
     {
         CqmExpression expression = new CqmLiteralExpression(NewtonsoftLike(1));

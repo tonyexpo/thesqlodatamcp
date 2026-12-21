@@ -36,8 +36,12 @@ Protocol syntax never reaches the provider directly. Every request becomes a ver
 
 - ASP.NET Core is the runtime host. SQL-07 adds the controlled startup sequence (SQLite migration, last active
   revision, source introspection, optional overlay import — validation needs the physical catalog — merge/validate,
-  atomic activation, exposed catalog) and anonymous liveness/readiness endpoints; no data surface exists until
-  SQL-08+ (ADR 0021).
+  atomic activation, exposed catalog) and anonymous liveness/readiness endpoints (ADR 0021).
+- SQL-08 adds the JSON adapter in `Protocols/JsonApi` (`GET /api/v1/catalog[/entities/{name}]`, `POST` and `QUERY`
+  `/api/v1/query[/validate]`). It sees only `ICatalogSnapshot` (revision plus `CatalogReadView`, published atomically by
+  the host) and the `IQueryEngine` seam in Core, implemented by `SqlServerQueryExecutor`. Every route requires the
+  `GatewayApi` policy, which until SQL-09/10 is backed by a deny-everything scheme (401 + `WWW-Authenticate: Bearer`).
+  Errors are Problem Details with stable `urn:thesqlodatamcp:problem:<code>` types (ADR 0022).
 - Readiness requires a migrated control store, a loadable active revision and, when the bootstrap mode requires it, a
   reachable source. Transient failures retry; invalid configuration or catalogs stay not-ready without a hot loop.
 - Forwarded headers are default-deny: when trust is disabled the middleware processes no header at all, because an
@@ -101,7 +105,7 @@ src/
   TheSqlODataMcp.Core/          Catalog, CQM, validation, abstractions
   TheSqlODataMcp.SqlServer/     Introspection, compilation, type mapping
   TheSqlODataMcp.Persistence/   SQLite, OpenIddict, migrations
-  TheSqlODataMcp.Protocols/     MCP, OData, JSON adapters
+  TheSqlODataMcp.Protocols/     MCP, OData, JSON adapters (JSON in `JsonApi/`)
   TheSqlODataMcp.Web/           Hosting, OAuth, admin, health
 
 tests/

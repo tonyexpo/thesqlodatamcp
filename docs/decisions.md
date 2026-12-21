@@ -37,8 +37,12 @@ supersedes the old one and a new row here. The product baseline remains [the han
 | [ADR 0019](decisions/0019-cqm-binding-snapshot-and-limits.md) | 2026-12-02 | CQM binding, snapshot isolation, and query limits | Accepted (2026-12-02) |
 | [ADR 0020](decisions/0020-cqm-execution-engine.md) | 2026-12-02 | CQM normalization, planning, compilation, and execution | Accepted (2026-12-02) |
 | [ADR 0021](decisions/0021-gateway-host-lifecycle.md) | 2026-12-02 | Gateway host lifecycle, readiness, configuration validation, and trust boundary | Accepted (2026-12-02) |
+| [ADR 0022](decisions/0022-json-http-api.md) | 2026-12-21 | JSON/HTTP API contract, deny-by-default access, engine seam, and SQL-05 text/date corrections | Accepted for implementation (SQL-08); owner confirms by merge |
 
 ## Pending owner decisions
 
-None for Milestone 2. The SQL-00 v1 support matrix was approved on 2026-11-30 with the recommended defaults; its
-ADR is recorded in M2 preparation (S0). See [backlog.md](backlog.md).
+- Review and merge the SQL-08 delivery (this also accepts the ADR 0022 wire contract).
+- Authorize the next range (SQL-09…).
+- Choose the second desktop MCP client (ADR 0017 item 3); it blocks SQL-13 acceptance only.
+
+See [backlog.md](backlog.md).

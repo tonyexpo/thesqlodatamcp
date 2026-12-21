@@ -21,3 +21,9 @@ public sealed record CqmType(CanonicalScalarType Scalar, bool IsNullable)
 
     public CqmType WithNullable(bool isNullable) => this with { IsNullable = IsNullable || isNullable };
 }
+
+/// <summary>The stable wire names of the canonical scalar types, shared by every adapter and the CQM JSON contract.</summary>
+public static class CanonicalScalarTypeNames
+{
+    public static string ToWireName(CanonicalScalarType value) => CanonicalScalarTypeJsonConverter.ToWireName(value);
+}

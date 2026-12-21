@@ -37,6 +37,18 @@ public sealed class CompiledQuery
 /// </summary>
 public sealed class SqlServerQueryCompiler
 {
+    /// <summary>Upper bound for one compiled expression. Caps any construct that repeats its operands.</summary>
+    internal const int MaxSqlLength = 65_536;
+
+    /// <summary>Upper bound for the whole statement, checked while it is assembled (not after).</summary>
+    internal const int MaxStatementLength = 1_048_576;
+
+    /// <summary>SQL Server allows 2,100 RPC parameters; stay below it so validation and execution agree.</summary>
+    internal const int MaxParameters = 2_000;
+
+    /// <summary>Longest literal pattern for contains/startsWith/endsWith; escaped LIKE patterns above ~4,000 characters fail on SQL Server.</summary>
+    internal const int MaxTextPatternLength = 1_900;
+
     public static CompiledQuery Compile(CqmPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -56,8 +68,18 @@ public sealed class SqlServerQueryCompiler
             builder.Append("DISTINCT ");
         }
 
-        builder.Append(string.Join(", ", context.Plan.Columns.Select(column =>
-            $"{context.Expression(column.Expression)} AS {Quote(column.Alias)}")));
+        var firstColumn = true;
+        foreach (var column in context.Plan.Columns)
+        {
+            if (!firstColumn)
+            {
+                builder.Append(", ");
+            }
+
+            firstColumn = false;
+            builder.Append(context.Expression(column.Expression)).Append(" AS ").Append(Quote(column.Alias));
+            EnforceStatementBudget(builder);
+        }
 
         builder.Append(" FROM ").Append(CompileContext.Source(query.From));
         for (var index = 0; index < query.Joins.Count; index++)
@@ -74,26 +96,36 @@ public sealed class SqlServerQueryCompiler
             {
                 builder.Append(context.RelationshipCondition(index, source));
             }
+
+            EnforceStatementBudget(builder);
         }
 
         if (query.Where is not null)
         {
             builder.Append(" WHERE ").Append(context.Expression(query.Where));
+            EnforceStatementBudget(builder);
         }
 
         if (query.GroupBy.Count > 0)
         {
-            builder.Append(" GROUP BY ").Append(string.Join(", ", query.GroupBy.Select(context.Expression)));
+            builder.Append(" GROUP BY ");
+            for (var index = 0; index < query.GroupBy.Count; index++)
+            {
+                builder.Append(index == 0 ? string.Empty : ", ").Append(context.Expression(query.GroupBy[index]));
+                EnforceStatementBudget(builder);
+            }
         }
 
         if (query.Having is not null)
         {
             builder.Append(" HAVING ").Append(context.Expression(query.Having));
+            EnforceStatementBudget(builder);
         }
 
         if (!forCount)
         {
             builder.Append(context.OrderByClause());
+            EnforceStatementBudget(builder);
             if (query.Page.Offset > 0 || query.Page.Limit > 0)
             {
                 var offset = context.AddParameter(query.Page.Offset, SqlDbType.Int);
@@ -105,6 +137,16 @@ public sealed class SqlServerQueryCompiler
         return builder.ToString();
     }
 
+    private static void EnforceStatementBudget(StringBuilder builder)
+    {
+        if (builder.Length > MaxStatementLength)
+        {
+            throw new SqlServerCompilationException(
+                CqmValidationErrorCodes.LimitExceeded,
+                "The compiled query exceeds the maximum SQL size; simplify or flatten the query.");
+        }
+    }
+
     private static string BuildCount(CompileContext context)
     {
         var inner = BuildSelect(context, forCount: true);
@@ -114,6 +156,7 @@ public sealed class SqlServerQueryCompiler
     private sealed class CompileContext(CqmPlan plan)
     {
         private readonly List<SqlServerParameter> parameters = [];
+        private readonly Dictionary<string, string> parameterNames = new(StringComparer.Ordinal);
 
         public CqmPlan Plan { get; } = plan;
 
@@ -127,7 +170,20 @@ public sealed class SqlServerQueryCompiler
             return $"{Quote(schema)}.{Quote(objectName)} AS {Quote(source.Alias)}";
         }
 
-        public string Expression(CqmExpression expression) => expression switch
+        public string Expression(CqmExpression expression)
+        {
+            var sql = ExpressionCore(expression);
+            if (sql.Length > MaxSqlLength)
+            {
+                throw new SqlServerCompilationException(
+                    CqmValidationErrorCodes.LimitExceeded,
+                    "The compiled expression exceeds the maximum SQL size; simplify or flatten the query.");
+            }
+
+            return sql;
+        }
+
+        private string ExpressionCore(CqmExpression expression) => expression switch
         {
             CqmFieldExpression field => Field(field),
             CqmLiteralExpression literal => AddLiteral(literal),
@@ -156,6 +212,16 @@ public sealed class SqlServerQueryCompiler
 
         private string Operator(CqmOperatorExpression op)
         {
+            if (op.Operator is CqmOperator.Contains or CqmOperator.StartsWith or CqmOperator.EndsWith
+                && op.Arguments.Count == 2
+                && op.Arguments[1] is CqmLiteralExpression { Value.ValueKind: JsonValueKind.String } pattern
+                && pattern.Value.GetString()!.Length > MaxTextPatternLength)
+            {
+                throw new SqlServerCompilationException(
+                    CqmValidationErrorCodes.LimitExceeded,
+                    $"A text-matching pattern is longer than {MaxTextPatternLength:N0} characters.");
+            }
+
             var arguments = op.Arguments.Select(Expression).ToArray();
             return op.Operator switch
             {
@@ -173,9 +239,9 @@ public sealed class SqlServerQueryCompiler
                 CqmOperator.Between => $"({arguments[0]} BETWEEN {arguments[1]} AND {arguments[2]})",
                 CqmOperator.IsNull => $"({arguments[0]} IS NULL)",
                 CqmOperator.IsNotNull => $"({arguments[0]} IS NOT NULL)",
-                CqmOperator.Contains => $"(CHARINDEX({arguments[1]}, {arguments[0]}) > 0)",
-                CqmOperator.StartsWith => $"(LEFT({arguments[0]}, LEN({arguments[1]})) = {arguments[1]})",
-                CqmOperator.EndsWith => $"(RIGHT({arguments[0]}, LEN({arguments[1]})) = {arguments[1]})",
+                CqmOperator.Contains => $"({arguments[0]} LIKE N'%' + {EscapeLikePattern(arguments[1])} + N'%' ESCAPE N'\\')",
+                CqmOperator.StartsWith => $"({arguments[0]} LIKE {EscapeLikePattern(arguments[1])} + N'%' ESCAPE N'\\')",
+                CqmOperator.EndsWith => $"({arguments[0]} LIKE N'%' + {EscapeLikePattern(arguments[1])} ESCAPE N'\\')",
                 CqmOperator.Add => $"({arguments[0]} + {arguments[1]})",
                 CqmOperator.Subtract => $"({arguments[0]} - {arguments[1]})",
                 CqmOperator.Multiply => $"({arguments[0]} * {arguments[1]})",
@@ -188,7 +254,11 @@ public sealed class SqlServerQueryCompiler
 
         private string Function(CqmFunctionExpression function)
         {
-            var arguments = function.Arguments.Select(Expression).ToArray();
+            // The dateTrunc unit is structure, not data: it is validated against a fixed vocabulary and never
+            // becomes a parameter.
+            var arguments = function.Function == CqmFunction.DateTrunc
+                ? [string.Empty, Expression(function.Arguments[1])]
+                : function.Arguments.Select(Expression).ToArray();
             return function.Function switch
             {
                 CqmFunction.Lower => $"LOWER({arguments[0]})",
@@ -200,7 +270,7 @@ public sealed class SqlServerQueryCompiler
                 CqmFunction.Year => $"YEAR({arguments[0]})",
                 CqmFunction.Month => $"MONTH({arguments[0]})",
                 CqmFunction.Day => $"DAY({arguments[0]})",
-                CqmFunction.DateTrunc => $"DATEADD({DateTruncUnit(function.Arguments[0])}, DATEDIFF({DateTruncUnit(function.Arguments[0])}, 0, {arguments[1]}), 0)",
+                CqmFunction.DateTrunc => DateTrunc(DateTruncUnit(function.Arguments[0]), arguments[1]),
                 CqmFunction.Round => arguments.Length == 2 ? $"ROUND({arguments[0]}, {arguments[1]})" : $"ROUND({arguments[0]}, 0)",
                 CqmFunction.Floor => $"FLOOR({arguments[0]})",
                 CqmFunction.Ceiling => $"CEILING({arguments[0]})",
@@ -252,6 +322,36 @@ public sealed class SqlServerQueryCompiler
             return entity?.Fields
                 .FirstOrDefault(candidate => string.Equals(candidate.Physical.Name, field.Field[(separator + 1)..], StringComparison.Ordinal))
                 ?.Physical.CanonicalType;
+        }
+
+        /// <summary>
+        /// Escapes the LIKE metacharacters of a pattern expression with <c>\</c> so caller text can only match
+        /// itself (LIKE keeps trailing spaces significant, unlike <c>=</c> and <c>LEN</c>).
+        /// </summary>
+        private static string EscapeLikePattern(string pattern) =>
+            $"REPLACE(REPLACE(REPLACE(REPLACE(CAST({pattern} AS nvarchar(max)), N'\\', N'\\\\'), N'%', N'\\%'), N'_', N'\\_'), N'[', N'\\[')";
+
+        /// <summary>
+        /// Deterministic truncation: anchored on Monday 0001-01-01 (so every <c>datetime2</c> value has a
+        /// non-negative day count, weeks start on Monday independently of <c>@@DATEFIRST</c>) and always
+        /// returning <c>datetime2</c>. Units up to <c>hour</c> reference the argument once, so nested calls
+        /// cannot multiply the SQL text; <c>minute</c>/<c>second</c> anchor on the value's own date to avoid
+        /// <c>DATEDIFF</c> int overflow and reference it twice (bounded by <see cref="MaxSqlLength"/>).
+        /// </summary>
+        private static string DateTrunc(string unit, string argument)
+        {
+            const string anchor = "CAST(N'00010101' AS datetime2)";
+            var value = $"CAST({argument} AS datetime2)";
+            switch (unit)
+            {
+                case "year" or "quarter" or "month" or "day" or "hour":
+                    return $"DATEADD({unit}, DATEDIFF({unit}, {anchor}, {value}), {anchor})";
+                case "week":
+                    return $"DATEADD(day, (DATEDIFF(day, {anchor}, {value}) / 7) * 7, {anchor})";
+                default:
+                    var day = $"CAST(CAST({argument} AS date) AS datetime2)";
+                    return $"DATEADD({unit}, DATEDIFF({unit}, {day}, {value}), {day})";
+            }
         }
 
         private static string DateTruncUnit(CqmExpression expression)
@@ -338,16 +438,58 @@ public sealed class SqlServerQueryCompiler
 
         private string AddLiteral(CqmLiteralExpression literal)
         {
-            var (type, value) = Literal(literal);
-            return AddParameter(value, type);
+            (SqlDbType Type, object? Value) converted;
+            try
+            {
+                converted = Literal(literal);
+            }
+            catch (Exception ex) when (ex is FormatException or InvalidOperationException or OverflowException or InvalidCastException or ArgumentException)
+            {
+                // Only the typed-parameter conversion is a caller error; any other exception is a gateway bug.
+                throw new SqlServerCompilationException(CqmValidationErrorCodes.LiteralTypeInvalid, "A literal value cannot be represented as a typed SQL parameter.");
+            }
+
+            return AddParameter(converted.Value, converted.Type);
         }
 
+        /// <summary>
+        /// Registers a typed parameter. Equal (type, value) pairs share one name so an expression that appears in
+        /// SELECT, GROUP BY, HAVING and ORDER BY compiles to identical text, which SQL Server requires to
+        /// recognise a grouped expression (error 8120 otherwise).
+        /// </summary>
         public string AddParameter(object? value, SqlDbType type)
         {
+            var key = string.Create(CultureInfo.InvariantCulture, $"{(int)type}|{ValueKey(value)}");
+            if (parameterNames.TryGetValue(key, out var existing))
+            {
+                return existing;
+            }
+
+            if (parameters.Count >= MaxParameters)
+            {
+                throw new SqlServerCompilationException(
+                    CqmValidationErrorCodes.LimitExceeded,
+                    $"The query needs more than {MaxParameters:N0} distinct parameters; reduce the number of distinct literal values.");
+            }
+
             var name = $"@p{parameters.Count.ToString(CultureInfo.InvariantCulture)}";
             parameters.Add(new SqlServerParameter(name, type, value));
+            parameterNames[key] = name;
             return name;
         }
+
+        private static string ValueKey(object? value) => value switch
+        {
+            null or DBNull => "null",
+            string text => "s:" + text,
+            byte[] bytes => "b:" + Convert.ToBase64String(bytes),
+            DateTime dateTime => "dt:" + dateTime.ToString("O", CultureInfo.InvariantCulture),
+            DateTimeOffset offset => "dto:" + offset.ToString("O", CultureInfo.InvariantCulture),
+            TimeSpan time => "t:" + time.ToString("c", CultureInfo.InvariantCulture),
+            double number => "d:" + number.ToString("R", CultureInfo.InvariantCulture),
+            IFormattable formattable => value.GetType().Name + ":" + formattable.ToString(null, CultureInfo.InvariantCulture),
+            _ => value.GetType().Name + ":" + value,
+        };
 
         private static (SqlDbType Type, object? Value) Literal(CqmLiteralExpression literal)
         {
@@ -364,7 +506,7 @@ public sealed class SqlServerQueryCompiler
                 CanonicalScalarType.Int32 => (SqlDbType.Int, literal.Value.GetInt32()),
                 CanonicalScalarType.Int64 => (SqlDbType.BigInt, literal.Value.GetInt64()),
                 CanonicalScalarType.Decimal => (SqlDbType.Decimal, literal.Value.GetDecimal()),
-                CanonicalScalarType.Double => (SqlDbType.Float, literal.Value.GetDouble()),
+                CanonicalScalarType.Double => (SqlDbType.Float, FiniteDouble(literal.Value)),
                 CanonicalScalarType.String => (SqlDbType.NVarChar, literal.Value.GetString()),
                 CanonicalScalarType.Guid => (SqlDbType.UniqueIdentifier, Guid.Parse(literal.Value.GetString()!)),
                 CanonicalScalarType.Date => (SqlDbType.Date, DateTime.ParseExact(literal.Value.GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture)),
@@ -375,6 +517,14 @@ public sealed class SqlServerQueryCompiler
                 CanonicalScalarType.Json => (SqlDbType.NVarChar, literal.Value.GetRawText()),
                 _ => (SqlDbType.NVarChar, literal.Value.GetRawText()),
             };
+        }
+
+        private static double FiniteDouble(JsonElement value)
+        {
+            var number = value.GetDouble();
+            return double.IsFinite(number)
+                ? number
+                : throw new SqlServerCompilationException(CqmValidationErrorCodes.LiteralTypeInvalid, "A numeric literal is outside the range of a double.");
         }
 
         private static CanonicalScalarType Infer(JsonElement value) => value.ValueKind switch

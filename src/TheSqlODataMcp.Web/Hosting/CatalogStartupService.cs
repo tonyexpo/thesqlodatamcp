@@ -99,7 +99,7 @@ public sealed class CatalogStartupService : BackgroundService
         switch (result.Outcome)
         {
             case CatalogStartupOutcome.Ready when result.Catalog is not null && result.RevisionId is { } revision:
-                catalog.Set(result.Catalog);
+                catalog.Set(revision, result.Catalog);
                 readiness.ReportReady(revision, result.ActivatedAt, result.EntityCount, result.Warnings);
                 GatewayLog.Ready(logger, revision, result.EntityCount);
                 LogWarnings(result);

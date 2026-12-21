@@ -40,6 +40,9 @@ internal sealed class GatewayTestHost : WebApplicationFactory<Program>
 
     public LogCapture Logs => capture;
 
+    /// <summary>Optional service replacements applied after the host's own registrations (set before the first request).</summary>
+    public Action<IServiceCollection>? ServiceOverrides { get; set; }
+
     public static GatewayTestHost Create(
         string databasePath,
         ITechnicalCatalogSource source,
@@ -82,6 +85,7 @@ internal sealed class GatewayTestHost : WebApplicationFactory<Program>
         {
             services.RemoveAll<ITechnicalCatalogSource>();
             services.AddSingleton(source);
+            ServiceOverrides?.Invoke(services);
         });
     }
 }
@@ -173,6 +177,37 @@ internal static class TestCatalog
     }
 }
 
+internal static class TestCatalogWithHidden
+{
+    /// <summary>Two entities; the overlay returned by <see cref="HideSecretsOverlay"/> hides <c>sales.Secrets</c>.</summary>
+    public static TechnicalCatalog Create()
+    {
+        var customers = TestCatalog.Create().Entities.Single();
+        var secrets = new TechnicalEntity(
+            new PhysicalObjectIdentity("sales", "Secrets"),
+            CatalogObjectKind.Table,
+            [new TechnicalField("SecretId", 0, CanonicalScalarType.Int32, new ProviderTypeDetails("int", "int"), isNullable: false)],
+            [new CatalogKey("PK_Secrets", ["SecretId"], isPrimary: true)]);
+        var orders = new TechnicalEntity(
+            new PhysicalObjectIdentity("sales", "Orders"),
+            CatalogObjectKind.Table,
+            [
+                new TechnicalField("OrderId", 0, CanonicalScalarType.Int32, new ProviderTypeDetails("int", "int"), isNullable: false),
+                new TechnicalField("CustomerId", 1, CanonicalScalarType.Int32, new ProviderTypeDetails("int", "int"), isNullable: false),
+                new TechnicalField("SecretId", 2, CanonicalScalarType.Int32, new ProviderTypeDetails("int", "int"), isNullable: true),
+            ],
+            [new CatalogKey("PK_Orders", ["OrderId"], isPrimary: true)],
+            relationships:
+            [
+                new CatalogRelationship("FK_Orders_Customer", new PhysicalObjectIdentity("sales", "Customers"), [new RelationshipFieldPair("CustomerId", "CustomerId")]),
+                new CatalogRelationship("FK_Orders_Secret", new PhysicalObjectIdentity("sales", "Secrets"), [new RelationshipFieldPair("SecretId", "SecretId")]),
+            ]);
+        return new TechnicalCatalog("1.0", "fixture", [customers, secrets, orders]);
+    }
+
+    public const string HideSecretsOverlay = "---\ncatalogVersion: \"1.0\"\nname: \"Internal catalog name Secrets\"\ndescription: \"Internal narrative about Secrets\"\npublicGuide: \"Ask about customers and orders.\"\nentities:\n  - source: \"sales.Secrets\"\n    exposed: false\n---\n# Catalog\n";
+}
+
 internal static class GatewayTestDatabase
 {
     public static async Task<long> SeedActiveRevisionAsync(string databasePath, DateTimeOffset activatedAt, TechnicalCatalog? catalog = null)
@@ -261,4 +296,39 @@ internal static class GatewayTestHttp
     }
 
     public static IPAddress UnusedRemoteAddress { get; } = IPAddress.Parse("10.255.255.1");
+}
+
+/// <summary>A disposable scratch directory holding the control-store file and optional bootstrap documents.</summary>
+internal sealed class TemporaryDirectory : IDisposable
+{
+    private readonly string path = Path.Combine(Path.GetTempPath(), "thesqlodatamcp-test-" + Guid.NewGuid().ToString("N"));
+
+    public TemporaryDirectory()
+    {
+        Directory.CreateDirectory(path);
+        DatabasePath = Path.Combine(path, "gateway.db");
+    }
+
+    public string DatabasePath { get; }
+
+    public string WriteFile(string name, string content)
+    {
+        var filePath = Path.Combine(path, name);
+        File.WriteAllText(filePath, content);
+        return filePath;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
 }
