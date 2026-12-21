@@ -180,13 +180,16 @@ public sealed class AdminOperations(
     /// </summary>
     public async Task<int?> RevokeApprovalTokenAsync(Guid id, CancellationToken cancellationToken)
     {
-        var found = await approvalTokens.RevokeAsync(id, Now, cancellationToken).ConfigureAwait(false);
-        var sessions = await oauth.RevokeApprovalTokenSessionsAsync(id, cancellationToken).ConfigureAwait(false);
+        // Once started, the revocation and its session sweep must not be split by a client disconnect: a revoked token
+        // whose access tokens still work would leave the operator with no retry button.
+        cancellationToken.ThrowIfCancellationRequested();
+        var found = await approvalTokens.RevokeAsync(id, Now, CancellationToken.None).ConfigureAwait(false);
+        var sessions = await oauth.RevokeApprovalTokenSessionsAsync(id, CancellationToken.None).ConfigureAwait(false);
         await AuditAsync(
             "approval-token-revoke",
             found ? "succeeded" : "failed",
             Details(("id", id.ToString("D")), ("sessions", sessions.ToString(System.Globalization.CultureInfo.InvariantCulture))),
-            cancellationToken).ConfigureAwait(false);
+            CancellationToken.None).ConfigureAwait(false);
         return found ? sessions : null;
     }
 

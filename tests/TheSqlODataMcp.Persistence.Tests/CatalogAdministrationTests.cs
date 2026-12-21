@@ -11,6 +11,7 @@ public sealed class CatalogAdministrationTests
     private static readonly DateTimeOffset T0 = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(1);
 
+    private const int OverlaySourceLogMaxRows = 50;
     private const string HideSecretsOverlay = "---\ncatalogVersion: \"1.0\"\nentities:\n  - source: \"sales.Secrets\"\n    exposed: false\n---\n# Catalog\n";
 
     [Fact]
@@ -251,6 +252,45 @@ public sealed class CatalogAdministrationTests
         var revisions = await fixture.DbContext.CatalogRevisions.AsNoTracking().Select(static revision => (long?)revision.Id).OrderBy(static id => id).ToListAsync();
         Assert.Equal(revisions, kept);
         Assert.Equal(CatalogAdministration.MinRetainedRevisions, await fixture.DbContext.CatalogRevisions.CountAsync());
+    }
+
+    [Fact]
+    public async Task TheOverlayLogKeepsTheRowOfEveryRevisionThatCanStillBeRolledBackTo()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var admin = Administration(fixture, new ScriptedSource(TwoEntities()));
+        var hiding = await admin.ApplyOverlayAsync(HideSecretsOverlay, null, T0, CancellationToken.None);
+        var other = await admin.ApplyOverlayAsync(HideSecretsOverlay + "\n\n", null, T0.AddMinutes(1), CancellationToken.None);
+        var hidingId = hiding.RevisionId!.Value;
+
+        // More rollbacks than the log holds: the row of the first revision is far outside the newest rows.
+        for (var i = 0; i < OverlaySourceLogMaxRows + 10; i++)
+        {
+            Assert.True((await admin.ActivateRevisionAsync(other.RevisionId!.Value, T0.AddMinutes(2 + i), CancellationToken.None)).ServesCatalog);
+        }
+
+        Assert.True(await fixture.DbContext.OverlaySources.CountAsync() <= 2 * OverlaySourceLogMaxRows);
+        var rolledBack = await admin.ActivateRevisionAsync(hidingId, T0.AddHours(5), CancellationToken.None);
+
+        Assert.True(rolledBack.ServesCatalog);
+        var newest = await fixture.DbContext.OverlaySources.AsNoTracking().OrderByDescending(static overlay => overlay.Id).FirstAsync();
+        Assert.Equal(HideSecretsOverlay, newest.MarkdownText);
+        Assert.Equal(hidingId, newest.RevisionId);
+    }
+
+    [Fact]
+    public async Task ARevisionWithCorruptValidationJsonStillListsInsteadOfFailingThePage()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var admin = Administration(fixture, new ScriptedSource(TwoEntities()));
+        Assert.False((await admin.ApplyOverlayAsync("not an overlay", null, T0, CancellationToken.None)).ServesCatalog);
+        var store = new CatalogRevisionStore(fixture.DbContext);
+        var failedId = await store.SaveAsync(TwoEntities(), CatalogRevisionFactory.Create(TwoEntities(), new SemanticOverlay("9.9", []), T0.AddMinutes(1)), CancellationToken.None);
+        await fixture.DbContext.Database.ExecuteSqlAsync($"UPDATE CatalogRevisions SET ValidationResultJson = '{{\"truncated' WHERE Id = {failedId}");
+
+        var listed = await admin.ListRevisionsAsync(10, CancellationToken.None);
+
+        Assert.Contains(listed, revision => revision.Id == failedId && revision.ErrorCodes is ["catalog.invalid"]);
     }
 
     [Fact]

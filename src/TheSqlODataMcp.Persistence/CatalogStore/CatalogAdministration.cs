@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using TheSqlODataMcp.Core.Catalog;
 
 namespace TheSqlODataMcp.Persistence.CatalogStore;
@@ -387,7 +388,7 @@ public sealed class CatalogAdministration(
         {
             return CatalogRevisionMapper.DeserializeErrors(validationResultJson).Take(MaxReportedErrorCodes).Select(static error => error.Code).ToArray();
         }
-        catch (ArgumentException)
+        catch (Exception exception) when (exception is ArgumentException or JsonException)
         {
             return ["catalog.invalid"];
         }

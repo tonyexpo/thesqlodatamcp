@@ -10,7 +10,7 @@ namespace TheSqlODataMcp.Persistence.CatalogStore;
 /// </summary>
 internal static class OverlaySourceLog
 {
-    /// <summary>A hard bound on the log; <c>PruneRevisionsAsync</c> additionally drops rows of deleted revisions.</summary>
+    /// <summary>The newest rows always kept; older rows survive only as the newest row of a still-listed revision (so at most 100). <c>PruneRevisionsAsync</c> drops rows of deleted revisions.</summary>
     public const int MaxRows = 50;
 
     public static bool IsMarker(StoredOverlaySource source) => source.MarkdownText.Length == 0 && source.YamlText is null;
@@ -49,15 +49,43 @@ internal static class OverlaySourceLog
             : new StoredOverlaySource(now, source.MarkdownText, source.YamlText, revisionId));
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        var stale = await dbContext.OverlaySources.AsNoTracking()
+        // Keep the newest MaxRows rows, plus the newest row of every revision that can still be activated from the list
+        // (the newest MaxListedRevisions): trimming such a row would turn a later rollback into a "no overlay" marker.
+        var listable = (await dbContext.CatalogRevisions.AsNoTracking()
+                .OrderByDescending(revision => revision.Id)
+                .Take(CatalogAdministration.MaxListedRevisions)
+                .Select(revision => revision.Id)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+            .ToHashSet();
+        var older = await dbContext.OverlaySources.AsNoTracking()
             .OrderByDescending(overlay => overlay.Id)
             .Skip(MaxRows)
-            .Select(overlay => overlay.Id)
+            .Select(overlay => new { overlay.Id, overlay.RevisionId })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        if (stale.Count > 0)
+        var covered = await dbContext.OverlaySources.AsNoTracking()
+            .OrderByDescending(overlay => overlay.Id)
+            .Take(MaxRows)
+            .Where(overlay => overlay.RevisionId != null)
+            .Select(overlay => overlay.RevisionId!.Value)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var seen = covered.ToHashSet();
+        var stale = new List<long>();
+        foreach (var row in older)
         {
-            await dbContext.OverlaySources.Where(overlay => stale.Contains(overlay.Id)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+            if (row.RevisionId is { } revision && listable.Contains(revision) && seen.Add(revision))
+            {
+                continue;
+            }
+
+            stale.Add(row.Id);
+        }
+
+        foreach (var chunk in stale.Chunk(500))
+        {
+            await dbContext.OverlaySources.Where(overlay => chunk.Contains(overlay.Id)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
