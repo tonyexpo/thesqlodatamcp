@@ -348,6 +348,31 @@ public sealed partial class OAuthFlowTests
     }
 
     [Fact]
+    public async Task RefreshTokensAndCodesSurviveARestartBecauseTheEncryptionKeyIsDerivedNotRandom()
+    {
+        using var directory = new OAuthDirectory();
+        string clientId;
+        string refresh;
+        string pendingCode;
+        string verifier;
+        await using (var first = await OAuthFixture.StartAsync(directory))
+        {
+            (clientId, _, refresh) = await first.SignInAsync();
+            var approval = await first.CreateApprovalTokenAsync();
+            var pkce = Pkce.Create();
+            verifier = pkce.Verifier;
+            pendingCode = await first.AuthorizeAsync(clientId, pkce.Challenge, approval.Secret);
+        }
+
+        await using var second = await OAuthFixture.StartAsync(directory);
+        using var redeemed = await second.PostTokenAsync(clientId, pendingCode, verifier);
+        Assert.Equal(HttpStatusCode.OK, redeemed.StatusCode);
+        using var refreshed = await second.RefreshAsync(clientId, refresh);
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await second.CallApiAsync((await GatewayTestHttp.ReadJsonAsync(refreshed)).GetProperty("access_token").GetString()!));
+    }
+
+    [Fact]
     public async Task RevokingATokenAtTheRevocationEndpointEndsItImmediately()
     {
         await using var fixture = await OAuthFixture.StartAsync();
@@ -499,7 +524,7 @@ public sealed partial class OAuthFlowTests
     {
         using var directory = new OAuthDirectory();
         // A key file that cannot be used keeps the control store (and with it the key ring) permanently not ready.
-        await File.WriteAllTextAsync(directory.DatabasePath + ".keys", "{\"version\":\"1\",\"masterKey\":\"AAAA\"}");
+        await File.WriteAllTextAsync(directory.DatabasePath + ".keys", "{\"Version\":\"1\",\"MasterKey\":\"AAAA\"}");
         await using var host = GatewayTestHost.Create(directory.DatabasePath, new FakeCatalogSource(TestCatalog.Create()), settings => settings["Features:JsonApi"] = "true");
         using var client = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri(Base) });
         await Task.Delay(TimeSpan.FromSeconds(2));
@@ -819,6 +844,10 @@ public sealed partial class OAuthFlowTests
 
         Assert.Equal(60, tokenStatuses.Count(static status => status != HttpStatusCode.TooManyRequests));
 
+        // The revocation endpoint shares that window, so it is throttled as well.
+        using var revocation = await fixture.PostFormAsync("/connect/revocation", new() { ["client_id"] = "x", ["token"] = "y" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, revocation.StatusCode);
+
         // Registration: 20 per 10 minutes.
         var registered = 0;
         var refused = 0;
@@ -1014,7 +1043,15 @@ public sealed partial class OAuthFlowTests
                 BaseAddress = new Uri(Base),
                 HandleCookies = true,
             });
-            await GatewayTestHttp.WaitForReadyAsync(client, ReadyTimeout);
+            try
+            {
+                await GatewayTestHttp.WaitForReadyAsync(client, ReadyTimeout);
+            }
+            catch (TimeoutException exception)
+            {
+                throw new TimeoutException(exception.Message + " Last log lines: " + string.Join(" | ", host.Logs.Messages.Where(static m => !m.StartsWith("Request", StringComparison.Ordinal) && !m.StartsWith("Execut", StringComparison.Ordinal) && !m.StartsWith("Setting", StringComparison.Ordinal) && !m.StartsWith("Writing", StringComparison.Ordinal)).TakeLast(15)), exception);
+            }
+
             return new OAuthFixture(owned ? directory : null, host, client);
         }
 

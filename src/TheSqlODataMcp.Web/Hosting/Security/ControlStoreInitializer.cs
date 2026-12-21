@@ -62,7 +62,7 @@ public sealed class ControlStoreInitializer(
 
         await using var scope = scopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ControlStoreDbContext>();
-        await dbContext.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+        await ControlStoreMigration.MigrateAsync(dbContext, timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
 
         var store = new CryptographicKeyStore(dbContext);
         var signingKeys = await store.LoadOrCreateSigningKeysAsync(

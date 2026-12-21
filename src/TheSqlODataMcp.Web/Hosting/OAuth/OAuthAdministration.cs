@@ -20,12 +20,31 @@ public sealed class OAuthAdministration(
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens)
 {
-    private const int MaxListed = 1_000;
+    private const int PageSize = 500;
+
+    /// <summary>Every registered client, paged: the registration limit may exceed one page, and revoke-all must reach them all.</summary>
+    private async IAsyncEnumerable<object> AllApplicationsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        for (var offset = 0; ; offset += PageSize)
+        {
+            var count = 0;
+            await foreach (var application in applications.ListAsync(PageSize, offset, cancellationToken).ConfigureAwait(false))
+            {
+                count++;
+                yield return application;
+            }
+
+            if (count < PageSize)
+            {
+                yield break;
+            }
+        }
+    }
 
     public async Task<IReadOnlyList<OAuthClientSummary>> ListClientsAsync(CancellationToken cancellationToken)
     {
         var result = new List<OAuthClientSummary>();
-        await foreach (var application in applications.ListAsync(MaxListed, 0, cancellationToken).ConfigureAwait(false))
+        await foreach (var application in AllApplicationsAsync(cancellationToken).ConfigureAwait(false))
         {
             var id = (await applications.GetIdAsync(application, cancellationToken).ConfigureAwait(false))!;
             var properties = await applications.GetPropertiesAsync(application, cancellationToken).ConfigureAwait(false);
@@ -65,7 +84,7 @@ public sealed class OAuthAdministration(
     public async Task<IReadOnlyList<OAuthAuthorizationSummary>> ListAuthorizationsAsync(CancellationToken cancellationToken)
     {
         var result = new List<OAuthAuthorizationSummary>();
-        await foreach (var application in applications.ListAsync(MaxListed, 0, cancellationToken).ConfigureAwait(false))
+        await foreach (var application in AllApplicationsAsync(cancellationToken).ConfigureAwait(false))
         {
             var applicationId = (await applications.GetIdAsync(application, cancellationToken).ConfigureAwait(false))!;
             var name = await applications.GetDisplayNameAsync(application, cancellationToken).ConfigureAwait(false) ?? string.Empty;
@@ -163,7 +182,7 @@ public sealed class OAuthAdministration(
     public async Task<int> RevokeAllSessionsAsync(CancellationToken cancellationToken)
     {
         var count = 0;
-        await foreach (var application in applications.ListAsync(MaxListed, 0, cancellationToken).ConfigureAwait(false))
+        await foreach (var application in AllApplicationsAsync(cancellationToken).ConfigureAwait(false))
         {
             var id = (await applications.GetIdAsync(application, cancellationToken).ConfigureAwait(false))!;
             count += await RevokeClientGrantsAsync(id, cancellationToken).ConfigureAwait(false);

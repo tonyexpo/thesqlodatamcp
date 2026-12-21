@@ -110,6 +110,8 @@ public sealed class SecurityStoreTests
         Assert.False(entry.Details.ContainsKey("Bad Key"));
 
         await Assert.ThrowsAsync<ArgumentException>(() => store.AppendAsync("Bad Action", "success", null, Now, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.AppendAsync("login\n", "success", null, Now, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.AppendAsync("login", "success\n", null, Now, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => store.AppendAsync("ok", "", null, Now, CancellationToken.None));
 
         for (var index = 0; index < 20; index++)

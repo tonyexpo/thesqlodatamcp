@@ -75,7 +75,7 @@ public sealed class CatalogStartupRunner
     {
         try
         {
-            await dbContext.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+            await ControlStoreMigration.MigrateAsync(dbContext, now, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsControlStoreFailure(exception))
         {
@@ -272,7 +272,23 @@ public sealed class CatalogStartupRunner
         return await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
     }
 
-    private static bool IsControlStoreFailure(Exception exception) => exception is DbException or IOException;
+    /// <summary>
+    /// Whether a failure belongs to the control store (so startup retries) rather than to the catalog itself. EF wraps
+    /// the provider exception (for example SQLite "database is locked" while another writer holds the file) in a
+    /// <see cref="DbUpdateException"/>, so the whole exception chain is inspected.
+    /// </summary>
+    public static bool IsControlStoreFailure(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is DbException or IOException)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }
 
 /// <summary>Stable warning codes surfaced by startup; no object names, no secrets.</summary>

@@ -103,8 +103,8 @@ public sealed class SecurityStoreHostTests
 
         // The RSA signing key is not stored as raw PKCS#8 (DER) nor as its base64 form.
         var pkcs8 = signingPrivateKey;
-        Assert.DoesNotContain(Latin1(pkcs8[32..96]), raw, StringComparison.Ordinal);
-        Assert.DoesNotContain(Convert.ToBase64String(pkcs8[32..96]), raw, StringComparison.Ordinal);
+        Assert.DoesNotContain(Latin1(pkcs8[33..99]), raw, StringComparison.Ordinal);
+        Assert.DoesNotContain(Convert.ToBase64String(pkcs8[33..99]), raw, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -207,14 +207,14 @@ public sealed class SecurityStoreHostTests
     public async Task ATamperedKeyFileIsNeverReplacedSilently()
     {
         using var directory = new TemporaryDirectory();
-        await File.WriteAllTextAsync(directory.DatabasePath + ".keys", "{\"version\":\"1\",\"masterKey\":\"AAAA\"}");
+        await File.WriteAllTextAsync(directory.DatabasePath + ".keys", "{\"Version\":\"1\",\"MasterKey\":\"AAAA\"}");
 
         await using var host = NewHost(directory.DatabasePath);
         using var client = host.CreateClient();
         await Task.Delay(TimeSpan.FromSeconds(3));
 
         Assert.False(host.Services.GetRequiredService<GatewayControlStoreState>().IsReady);
-        Assert.Equal("{\"version\":\"1\",\"masterKey\":\"AAAA\"}", await File.ReadAllTextAsync(directory.DatabasePath + ".keys"));
+        Assert.Equal("{\"Version\":\"1\",\"MasterKey\":\"AAAA\"}", await File.ReadAllTextAsync(directory.DatabasePath + ".keys"));
     }
 
     private static async Task<(string ApprovalSecret, string ProtectedPayload)> CreateStateAsync(GatewayTestHost host)

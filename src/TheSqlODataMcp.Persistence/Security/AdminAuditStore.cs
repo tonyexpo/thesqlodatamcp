@@ -92,6 +92,6 @@ public sealed partial class AdminAuditStore(ControlStoreDbContext dbContext, int
         return builder.ToString();
     }
 
-    [GeneratedRegex("^[a-z0-9][a-z0-9._-]{0,63}$")]
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9._-]{0,63}\z")]
     private static partial Regex Token();
 }
