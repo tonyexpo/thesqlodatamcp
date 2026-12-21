@@ -57,7 +57,7 @@ stable codes. The host applies an activated result to `GatewayCatalog` and `Gate
 readiness — so a successful backoffice activation also repairs a gateway that was not ready (a source outage cleared, a
 corrupt stored revision, a permanent source rejection fixed).
 
-- **Overlay text follows the active revision** (table `OverlaySources`, an append-only log bounded to 50 rows). Every
+- **Overlay text follows the active revision** (table `OverlaySources`, an append-only log of the newest 50 rows plus the newest row of every revision still listed for rollback, so at most 100 rows). Every
   administrator activation, every rollback and every startup rebuild that used an uploaded overlay appends a row linked to
   the revision it produced: the overlay text that built it, or an empty *marker* meaning "no uploaded overlay". The newest
   row is the overlay in force, and one rule decides the overlay at startup, on every restart and on refresh: **the newest

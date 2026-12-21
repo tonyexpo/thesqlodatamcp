@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+- Milestone 4 (2026-12-21, SQL-09…11, ADRs 0023–0025, code `b3d191f`): control-store security state (master key and
+  HKDF purpose keys, AES-256-GCM `SecretBox`, encrypted signing and Data Protection keys, hashed approval tokens, bounded
+  admin audit, WAL and stale-lock-safe migration, file permissions); standalone OAuth with OpenIddict (authorize, token,
+  public-client dynamic registration, revocation, discovery, protected-resource metadata, S256 PKCE, reference tokens,
+  single-use refresh, consent page with antiforgery, per-IP limits, 503/404 gate); protected backoffice under `/admin`
+  (separate token login, 30-minute server-side sessions capped at 10, SameSite=Strict cookie, antiforgery and body caps on
+  every POST, source test, approval tokens, OAuth revocation, overlay validate/activate, refresh, recover, rollback, export,
+  prune, sanitized audit) and permanent source-failure classification (`source.loginFailed`, `source.permissionDenied`) with
+  a three-attempt grace in the startup loop. The JSON API now authenticates through OAuth.
+- Overlay text follows the active revision (table `OverlaySources`, one row per activation or marker), so restart, refresh
+  and rollback cannot undo an administrator's hiding overlay. Revision retention (`PruneRevisions`, floor 3) closes
+  ADR-0014-LIM. Gates: 718 non-SQL, 3 fixture-static, 16/16 real SQL; QA checkpoint 1 (SQL-09/10) and checkpoint 2
+  (SQL-11) PASS_WITH_MINORS after three rounds each; one P1 (restart dropped the uploaded overlay) and the P2s found
+  were fixed with regression tests; P2/P3 remainders are in the backlog.
+
 ### Changed
 - NU1903 (2026-12-21): `Microsoft.IdentityModel.Tokens` (via OpenIddict) pulled `Microsoft.Bcl.Cryptography` 10.0.2, which
   NuGet audit flags (GHSA-jhxf-6qff-p2jg) and warnings-as-errors turned into a restore/build failure. Central

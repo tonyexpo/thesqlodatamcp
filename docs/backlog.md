@@ -71,15 +71,15 @@ identifier ever built from request text. **No host code (SQL-07+) starts before 
 | Step | Depends on | Deliverable and acceptance | Effort |
 | --- | --- | --- | --- |
 | **SQL-07** | SQL-01, SQL-06 | ASP.NET host lifecycle, SQLite migrations, bootstrap/introspection/validation/activation/readiness order (§16), fail-safe configuration and secrets. TS-06: forwarded-header allow-list, PublicBaseUrl/TLS validation, empty bootstrap token = admin disabled, MCP `Origin` policy, each with a startup test. Accept: empty/new/old SQLite, restart, invalid bootstrap, clock rollback, source outage/recovery; live ≠ ready; spoofed forwarding cannot alter auth/issuer. No anonymous data exposure. | L |
-| **SQL-08** | SQL-06, SQL-07 | JSON/HTTP vertical slice (§12): catalog/entity routes, `QUERY` and `POST` on one handler, `/query/validate` without execution, vendor media type, `Accept-Query`, Problem Details. Deny by default until SQL-09/10. Accept: negotiation/method/body/unknown-property errors, hidden metadata denial, real HTTP tests on the host. **State: DONE (ADR 0022, Q4c PASS_WITH_MINORS on `83b12f4`); the surface stays denied until SQL-10.** | M |
+| **SQL-08** | SQL-06, SQL-07 | JSON/HTTP vertical slice (§12): catalog/entity routes, `QUERY` and `POST` on one handler, `/query/validate` without execution, vendor media type, `Accept-Query`, Problem Details. Deny by default until SQL-09/10. Accept: negotiation/method/body/unknown-property errors, hidden metadata denial, real HTTP tests on the host. **State: DONE (ADR 0022, Q4c PASS_WITH_MINORS on `83b12f4`); the surface is authenticated by SQL-10 OAuth.** | M |
 
 ## Milestone 4 — OAuth and backoffice
 
 | Step | Depends on | Deliverable and acceptance | Effort |
 | --- | --- | --- | --- |
-| **SQL-09** | SQL-07 | Persist OpenIddict state, crypto/data-protection keys and hashed one-time approval tokens; control store holds no query results. Accept: restart keeps state without plaintext secrets; backup/restore with key material rehearsed. | M |
-| **SQL-10** | SQL-09 | Standalone OAuth: discovery/protected-resource metadata, capped/rate-limited public DCR, authorization code + PKCE, resource indicators, reference tokens, refresh, client/admin revocation. Accept: a real client authorizes; wrong PKCE/resource/redirect, replay, expiry and registration abuse fail; revocation effective on the next request and after restart; anonymous access denied. | L |
-| **SQL-11** | SQL-01, 07, 09, 10 | Protected minimal backoffice (§15): separate admin login, secure short sessions, CSRF/same-site/brute-force defenses; status/source test, approval tokens, OAuth revocation, catalog upload/validate/activate/recover/refresh/export, sanitized audit. Accept: browser tests for unauthorized/CSRF/expired sessions, invalid uploads, last-valid recovery, revoke → immediate denial. No raw SQL box or raw token listing. | L |
+| **SQL-09** | SQL-07 | Persist OpenIddict state, crypto/data-protection keys and hashed one-time approval tokens; control store holds no query results. Accept: restart keeps state without plaintext secrets; backup/restore with key material rehearsed. **State: DONE (ADR 0023, QA checkpoint 1 PASS_WITH_MINORS on `f3a396c`).** | M |
+| **SQL-10** | SQL-09 | Standalone OAuth: discovery/protected-resource metadata, capped/rate-limited public DCR, authorization code + PKCE, resource indicators, reference tokens, refresh, client/admin revocation. Accept: a real client authorizes; wrong PKCE/resource/redirect, replay, expiry and registration abuse fail; revocation effective on the next request and after restart; anonymous access denied. **State: DONE — UAT pending (ADR 0024, QA checkpoint 1 PASS_WITH_MINORS on `f3a396c`).** | L |
+| **SQL-11** | SQL-01, 07, 09, 10 | Protected minimal backoffice (§15): separate admin login, secure short sessions, CSRF/same-site/brute-force defenses; status/source test, approval tokens, OAuth revocation, catalog upload/validate/activate/recover/refresh/export, sanitized audit. Accept: browser tests for unauthorized/CSRF/expired sessions, invalid uploads, last-valid recovery, revoke → immediate denial. No raw SQL box or raw token listing. **State: DONE — UAT pending (ADR 0025, QA checkpoint 2 PASS_WITH_MINORS on `b3d191f`). "Browser tests" are implemented as HTTP-level host tests (TestServer); the real-browser check is in the Milestone 4 UAT.** | L |
 
 ## Milestone 5 — OData and MCP adapters
 
@@ -129,8 +129,22 @@ None pending (Milestone 2 has no owner-only checks).
 
 ## UAT — Milestone 3
 
-None pending: the JSON API is denied to every caller until SQL-10 (no authenticated session exists to try), so there is
-no owner-only check yet. The first owner acceptance of the HTTP surface is the SQL-10 OAuth flow.
+None pending on its own; the HTTP surface is accepted together with the Milestone 4 OAuth flow below.
+
+## UAT — Milestone 4 (owner)
+
+- Run the gateway with `Hosting:PublicBaseUrl` over HTTPS and a real SQL Server, and authorize a real OAuth client
+  (for example a desktop MCP client or a browser OAuth client): approval token → consent page → code + PKCE → token →
+  `GET /api/v1/catalog` and a `POST /api/v1/query` with the token. Revoke the client and see the next request denied.
+- Open `/admin` in a real browser (the suite is HTTP-level only): sign-in with the admin token, session cookie
+  (`SameSite=Strict`, `HttpOnly`, `Path=/admin`), forms render under the CSP (no scripts, one inline style hash),
+  the multipart overlay upload works, the session ends after 30 minutes, logout and a second tab behave.
+- In the backoffice: create an approval token (shown once), revoke it and see its sessions denied; upload an invalid
+  overlay and see the last valid catalog keep serving; activate a valid one; roll back; refresh the source; stop the
+  source and read the readiness reason; export the merged catalog; prune revisions; read the audit page.
+- Restart the gateway and confirm the uploaded overlay, the catalog revision and the OAuth clients survive; confirm
+  the control-store file and key file are not world-readable on the real host. Rehearse backup/restore of the
+  SQLite file together with the master key.
 
 ## UAT — Milestone 5 (planned)
 
@@ -158,20 +172,8 @@ Open deferred findings only, under the step that must handle them first: ID · s
 
 - **SQL-12/13:** TS-01 wiring · P1 · QA 2026-11-02 · `dbe98fb` · JSON surface done in SQL-08; wire `CatalogReadView`/`ICatalogSnapshot`
   into the OData and MCP surfaces (boundary already enforced by SQL-01c).
-- **SQL-09:** REL-NAME · P2 · ADR 0011 audit 2026-08-22 · — · an overlay relationship may share its `Name` with an
-  FK-discovered one (dedup by name + provenance); named-relationship join resolution needs an explicit rule first.
-- **SQL-11:** ADR-0014-LIM · P2 · ADR 0014 · — · `GetActiveAsync` still carries every activated revision with no
-  retention; the host is now the single bootstrap caller. Add retention/pruning with the recovery/refresh surface.
-- **SQL-10:** DCR · P2 · ADR 0003 spike · — · OpenIddict does not implement RFC 7591 dynamic client registration: design
-  and security-test a bounded registration endpoint (redirect URI, client type, rate, resource validation).
 - **SQL-15:** TS-08/09/10 · P3 · QA 2026-11-02 · `dbe98fb` · ordinal hash policy, dotted identifiers, supply-chain
   automation — triaged design debt, reopen only on real evidence.
-- **SQL-09:** Q3-09 · P3 · Q3 2026-12-02 · `bace3d4` · restrict the SQLite control-store file permissions before
-  OAuth keys and approval-token hashes are stored.
-- **SQL-11:** Q3-03 · P2 · Q3 2026-12-02 · `bace3d4` · classify permanent source errors (login/permission) apart
-  from transient connectivity so readiness reports an actionable reason instead of retrying forever.
-- **SQL-11:** Q3-10 · P3 · Q3 2026-12-02 · `bace3d4` · a corrupt stored revision fails safely but is not rebuilt
-  automatically; recover it through the admin refresh/recovery path.
 - **SQL-13:** Q3-06 · P3 · Q3 2026-12-02 · `bace3d4` · wire the tested `McpOriginPolicy` into the MCP endpoint.
 - **SQL-16:** Q3-07, Q3-13 · P3 · Q3 2026-12-02 · `bace3d4` · reject unknown top-level configuration sections and
   replace the unhandled options exception with a clean operator-facing startup error.
@@ -179,21 +181,30 @@ Open deferred findings only, under the step that must handle them first: ID · s
   a per-thread schema. Correct during hardening.
 - **SQL-15:** Q2c-03 · P3 · Q2c 2026-12-02 · `352f0e5` · DISTINCT with an explicit order key on a non-selected column
   reaches SQL Server and fails generically; return a stable `cqm.*` validation error.
-- **SQL-09 (before SQL-10 exposes the API):** Q4c-01 · P2 · Q4c 2026-12-21 · `83b12f4` · memoize alias expansion in the
-  compiler and bound literal copies (cache the parameter name per literal node or cap literal length); alias fan-out
-  in HAVING/ORDER BY amplifies CPU and allocation before admission. Add a Probe child-process test.
-- **SQL-09:** Q4c-02 · P2 · Q4c · `83b12f4` · test the unmodified deny-by-default host (401 + `WWW-Authenticate`).
-- **SQL-09:** Q4c-03 · P2 · Q4c · `83b12f4` · tests that pin `MaxSqlLength` and the typed-literal conversion catch.
-- **SQL-09:** Q4c-04 · P2 · Q4c · `83b12f4` · real-SQL `dateTrunc` assertions that distinguish minute/second from hour,
-  plus an early-date case.
-- **SQL-09:** Q4c-05 · P2 · Q4c · `83b12f4` · log source failures as execution failures, not validation; add log tests.
-- **SQL-09:** Q4c-07…11 · P3 · Q4c · `83b12f4` · `Accept` tie-break vs ADR wording; `Accept-Query` and code on the handler's
-  500 path and client-abort logging; exact statuses and nested unknown-property cases in body-error tests; positive
-  `LIKE` controls with `%`, `_`, `[` data; `dateTrunc` comment says twice, SQL references the argument three times.
 - **SQL-12:** Q4c-12 · P3 · Q4c · `83b12f4` · guard test or `FallbackPolicy` so a new adapter cannot be anonymous by omission.
 - **SQL-15:** Q4c-06 · P3 · Q4c · `83b12f4` · Kestrel-bound test for undeclared-length request bodies.
-- **SQL-09 (accepted limits, from QA rounds):** `Accept` `q=0` exclusions, typed NULL literal always `NVarChar`,
+- **SQL-12 (accepted limits from SQL-08 QA rounds):** `Accept` `q=0` exclusions, typed NULL literal always `NVarChar`,
   `Accept-Query` missing on framework 401/405/500, every `BadHttpRequestException` mapped to 413, no admission control for
   validate/body parsing, `IsIntegerExpression` syntactic only, `LIKE` patterns from non-literals not capped,
   `Query:DefaultPageSize` unused (page is required), `AdmissionWaitSeconds` not configurable, HEAD/OPTIONS/trailing-slash
   tests, shallow `CatalogBoundaryTests`.
+- **SQL-12/15:** M4 security P2 · M4 QA `da19c3d`/`b3d191f` · login rate limit shares one bucket per proxy when forwarded
+  headers are untrusted (AUTH-1); the admin cookie follows the request scheme with no HTTPS enforcement (AUTH-2);
+  anonymous failed logins are audited and can evict the 10,000-event history (AUTH-R2-01); CSP lacks `form-action 'self'`
+  (AUTH-R3-01).
+- **SQL-15:** M4 operations P2/P3 · revoking an approval token is two idempotent steps without compensation if the
+  second fails outside a client abort (BO-R1-01); heavy admin operations have a 30 s linked timeout but partial-failure
+  semantics are only documented (BO-R1-02, BO-R3-02, Q3-03-R3-01); the dashboard counts through a per-client listing
+  (BO-R1-04); check-then-apply race window between concurrent administrators on one catalog (CAT-04); `Serve`/`TryServe`
+  catch only argument and JSON exceptions (CAT-05).
+- **SQL-15:** M4 catalog P3 · pruning may drop the newest overlay marker and bring an older uploaded overlay back
+  (CAT-R3-02); the overlay log is bounded at the newest 50 rows plus one row per listed revision (CAT-R3-03, TA-04 fixed); no "clear uploaded
+  overlay" action in v1; a failed first startup attempt can leave an orphan revision; `Classify(Exception)` walks only
+  the first inner exception and has no unit test beyond the pure classifier; some permanent login errors classify as
+  transient after the 3-attempt grace.
+- **SQL-15:** M4 test-strength P3 · hidden-field HTML encoding is not pinned (mutation `Hidden()`); CSRF on overlay upload,
+  declared Content-Length 413 and the 14 MiB cap, failed-login audit leakage, the 30 s timeout, the brute-force window
+  and `Retry-After`, and some provider-message-leak assertions are loose (TA-01…03, TA-05…08, T3, T6–T13).
+- **SQL-12:** DCR starvation (bounded registrations can be exhausted by an anonymous caller), `SanitizeName` U+3164,
+  no body cap beyond Kestrel's on authorize/token POST, key-file hygiene, fresh migration lock row under one minute —
+  accepted v1 limits from checkpoint 1; reopen on evidence.
