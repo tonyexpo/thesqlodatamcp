@@ -60,6 +60,11 @@ Protocol syntax never reaches the provider directly. Every request becomes a ver
   stateless Streamable HTTP at `/mcp`, seven tools with strict input/output schemas, an endpoint filter that applies the
   Origin policy and the body cap before the SDK reads anything, and `GatewayApi` authorization. Tool descriptions and
   server instructions are static; Markdown from the catalog is only ever returned as tool data.
+- SQL-15 hardens the host (ADR 0028, [security.md](security.md)): the control store fails closed on key mismatch, newer
+  databases and second instances (`/health/ready` reports a stable reason, `/health/live` never depends on the store); a
+  last-resort exception middleware gives every route one generic error surface; the executor keeps a bounded admission
+  queue, an overall deadline and maps schema drift to `execution.sourceSchemaChanged`; a log floor keeps framework
+  categories at Warning.
 - `Features:JsonApi|OData|Mcp` switch the adapters on; the host registers them unconditionally and maps only the enabled
   ones. A reflection guard test enumerates every routed endpoint and fails if one outside the reviewed anonymous list
   (health, OAuth protocol routes) lacks authorization (closes Q4c-12).

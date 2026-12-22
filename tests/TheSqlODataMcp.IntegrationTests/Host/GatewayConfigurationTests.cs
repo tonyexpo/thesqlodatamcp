@@ -48,6 +48,31 @@ public sealed class GatewayConfigurationTests
     }
 
     [Theory]
+    [InlineData(101, 10_485_760, 64, "MaxConcurrentQueries")]
+    [InlineData(0, 10_485_760, 64, "MaxConcurrentQueries")]
+    [InlineData(8, 10_485_760, -1, "MaxQueuedQueries")]
+    [InlineData(8, 10_485_760, 5_000, "MaxQueuedQueries")]
+    [InlineData(100, 20_971_520, 64, "buffered result data")]
+    public void ConcurrencyAndResultBudgetsThatCouldExhaustTheHostFailValidation(int concurrent, int resultBytes, int queued, string expected)
+    {
+        var options = new GatewayOptions
+        {
+            DataSource = new DataSourceSection
+            {
+                ConnectionString = "Server=unused;Database=unused;User Id=user;Password=secret",
+                IncludedSchemas = ["dbo"],
+            },
+            ControlStore = new ControlStoreSection { ConnectionString = "Data Source=unused.db" },
+            Query = new QuerySection { MaxConcurrentQueries = concurrent, MaxResultBytes = resultBytes, MaxQueuedQueries = queued },
+        };
+
+        var result = new GatewayOptionsValidator(AppContext.BaseDirectory).Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(result.Failures ?? [], failure => failure.Contains(expected, StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData("0")]
     [InlineData("-5")]
     [InlineData("5000")]

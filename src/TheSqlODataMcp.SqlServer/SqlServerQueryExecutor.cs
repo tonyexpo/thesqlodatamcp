@@ -21,6 +21,12 @@ public sealed class SqlServerExecutionOptions
 
     /// <summary>How long a request may wait for a free execution permit before it is rejected as busy.</summary>
     public int AdmissionWaitSeconds { get; init; } = 10;
+
+    /// <summary>
+    /// The most requests allowed to wait for a permit at once. Beyond it a request is refused as busy immediately, so a burst
+    /// cannot park an unbounded number of tasks and connections-to-be behind the semaphore.
+    /// </summary>
+    public int MaxQueuedQueries { get; init; } = 64;
 }
 
 /// <summary>
@@ -33,12 +39,13 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
     private readonly string connectionString;
     private readonly SqlServerExecutionOptions options;
     private readonly SemaphoreSlim permits;
+    private int waiting;
 
     public SqlServerQueryExecutor(string connectionString, SqlServerExecutionOptions options)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         ArgumentNullException.ThrowIfNull(options);
-        if (options.TimeoutSeconds <= 0 || options.MaxResultBytes <= 0 || options.MaxConcurrentQueries <= 0 || options.MaxRows <= 0 || options.AdmissionWaitSeconds <= 0)
+        if (options.TimeoutSeconds <= 0 || options.MaxResultBytes <= 0 || options.MaxConcurrentQueries <= 0 || options.MaxRows <= 0 || options.AdmissionWaitSeconds <= 0 || options.MaxQueuedQueries < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "Execution limits must be positive.");
         }
@@ -76,13 +83,31 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
         var queryClass = prepared.Class!.Value;
 
         bool admitted;
-        try
+        if (!permits.Wait(0, CancellationToken.None))
         {
-            admitted = await permits.WaitAsync(TimeSpan.FromSeconds(options.AdmissionWaitSeconds), cancellationToken).ConfigureAwait(false);
+            // No free permit: queue only up to the bound, so a burst is shed instead of parked.
+            if (Interlocked.Increment(ref waiting) > options.MaxQueuedQueries)
+            {
+                Interlocked.Decrement(ref waiting);
+                return QueryExecutionResult.Failure("execution.busy", "The gateway is at its concurrent query limit; retry shortly.");
+            }
+
+            try
+            {
+                admitted = await permits.WaitAsync(TimeSpan.FromSeconds(options.AdmissionWaitSeconds), cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return QueryExecutionResult.Failure("execution.cancelled", "The query was cancelled.");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref waiting);
+            }
         }
-        catch (OperationCanceledException)
+        else
         {
-            return QueryExecutionResult.Failure("execution.cancelled", "The query was cancelled.");
+            admitted = true;
         }
 
         if (!admitted)
@@ -92,7 +117,17 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
 
         try
         {
-            return await ExecuteCompiledAsync(query, snapshot, plan, compiled, queryClass, cancellationToken).ConfigureAwait(false);
+            // One overall deadline for connect + count + read, in addition to the per-command timeout, which restarts on every read.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
+            try
+            {
+                return await ExecuteCompiledAsync(query, snapshot, plan, compiled, queryClass, deadline.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+            {
+                return QueryExecutionResult.Failure("execution.timeout", "The query timed out.");
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -109,6 +144,11 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
         catch (SqlException ex) when (ex.Number is 2 or 53 or 4060 or 18456 or -1 or 10060 or 10061 or 11001 or 40613)
         {
             return QueryExecutionResult.Failure("execution.sourceUnavailable", "The reporting source is unavailable.");
+        }
+        catch (SqlException ex) when (ex.Number is 206 or 207 or 208 or 245 or 248 or 4104 or 4121 or 8114 or 8115 or 8152 or 515)
+        {
+            // The source no longer matches the catalog the query was planned against (renamed or dropped object, changed type).
+            return QueryExecutionResult.Failure("execution.sourceSchemaChanged", "The reporting source no longer matches the active catalog; an administrator must refresh it.");
         }
         catch (SqlException)
         {
@@ -257,6 +297,12 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
                 }
 
                 rows.Add(row);
+            }
+
+            if (truncated)
+            {
+                // Disposing a reader that stopped early drains the rest of the result set; cancel the command instead.
+                command.Cancel();
             }
         }
 

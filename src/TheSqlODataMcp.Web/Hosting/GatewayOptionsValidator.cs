@@ -291,9 +291,22 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
             errors.Add("Query:MaxExpressionDepth must be between 1 and 64.");
         }
 
-        if (query.MaxConcurrentQueries is < 1 or > 128)
+        // 100 is the default SqlClient pool ceiling: more permits than pooled connections would only queue inside the driver.
+        if (query.MaxConcurrentQueries is < 1 or > 100)
         {
-            errors.Add("Query:MaxConcurrentQueries must be between 1 and 128.");
+            errors.Add("Query:MaxConcurrentQueries must be between 1 and 100.");
+        }
+
+        if (query.MaxQueuedQueries is < 0 or > 1_000)
+        {
+            errors.Add("Query:MaxQueuedQueries must be between 0 and 1000.");
+        }
+
+        // Worst-case buffered result memory is permits x result budget (plus the response copy): keep it inside a sane envelope.
+        if (query.MaxConcurrentQueries >= 1 && query.MaxResultBytes >= 1_024
+            && (long)query.MaxConcurrentQueries * query.MaxResultBytes > 1_073_741_824L)
+        {
+            errors.Add("Query:MaxConcurrentQueries x Query:MaxResultBytes must not exceed 1073741824 (1 GiB) of buffered result data.");
         }
     }
 

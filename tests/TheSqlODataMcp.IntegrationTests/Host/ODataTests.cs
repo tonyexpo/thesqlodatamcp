@@ -572,6 +572,14 @@ public sealed class ODataTests
         Assert.Equal(status, (int)response.StatusCode);
         using var document = JsonDocument.Parse(text);
         Assert.Equal(code, document.RootElement.GetProperty("error").GetProperty("code").GetString());
+        if (code.StartsWith("execution.", StringComparison.Ordinal))
+        {
+            Assert.DoesNotContain("hunter2", text, StringComparison.Ordinal);
+        }
+
+        // An execution failure is an operational event (Warning), a validation rejection is routine traffic (Information).
+        var failed = fixture.Host.Logs.Everything.Any(static line => line.Contains("Query failed", StringComparison.Ordinal));
+        Assert.Equal(code.StartsWith("execution.", StringComparison.Ordinal), failed);
     }
 
     [Fact]

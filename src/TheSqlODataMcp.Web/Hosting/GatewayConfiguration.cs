@@ -92,6 +92,9 @@ public sealed class QuerySection
     public int MaxExpressionDepth { get; set; } = 20;
 
     public int MaxConcurrentQueries { get; set; } = 8;
+
+    /// <summary>Requests allowed to wait for an execution permit; more are refused as busy at once.</summary>
+    public int MaxQueuedQueries { get; set; } = 64;
 }
 
 public sealed class OAuthSection
@@ -308,6 +311,7 @@ public sealed class GatewaySettings
                 TimeoutSeconds = options.Query.TimeoutSeconds,
                 MaxResultBytes = options.Query.MaxResultBytes,
                 MaxConcurrentQueries = options.Query.MaxConcurrentQueries,
+                MaxQueuedQueries = options.Query.MaxQueuedQueries,
                 MaxRows = options.Query.MaxRows,
             },
             options.Query.DefaultPageSize,

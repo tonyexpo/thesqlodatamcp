@@ -205,6 +205,76 @@ public sealed class SqlServerQueryExecutionIntegrationTests
         }
     }
 
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
+    public async Task ABurstBeyondTheAdmissionBoundIsShedAsBusyAndEveryPermitComesBack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            await using var executor = new SqlServerQueryExecutor(
+                fixture.CatalogConnectionString,
+                new SqlServerExecutionOptions { TimeoutSeconds = 30, MaxConcurrentQueries = 2, MaxQueuedQueries = 2, AdmissionWaitSeconds = 20 });
+
+            var query = new CqmQuery(
+                new CqmEntitySource("crm.Customers", "c"),
+                new CqmPage(5, 0),
+                select: [Item("id", "c.CustomerId")],
+                orderBy: [new CqmOrderBy(new CqmFieldExpression("c.CustomerId"), CqmSortDirection.Asc)]);
+
+            var results = await Task.WhenAll(Enumerable.Range(0, 48).Select(_ => Task.Run(() => executor.ExecuteAsync(query, snapshot, cancellationToken: timeout.Token), timeout.Token)));
+
+            Assert.All(results, result => Assert.True(result.Succeeded || result.Errors[0].Code == "execution.busy", Describe(result)));
+            Assert.Contains(results, result => result.Succeeded);
+
+            // Cancelled callers, a faulting source and a busy burst must not leak permits: two fresh queries still run together.
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+            _ = await executor.ExecuteAsync(query, snapshot, cancellationToken: cancelled.Token);
+            var after = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => executor.ExecuteAsync(query, snapshot, cancellationToken: timeout.Token)));
+            Assert.All(after, result => Assert.True(result.Succeeded, Describe(result)));
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
+    public async Task ASourceThatNoLongerMatchesTheCatalogIsAStableCodeWithoutObjectNames()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            await using var executor = new SqlServerQueryExecutor(fixture.CatalogConnectionString, new SqlServerExecutionOptions { TimeoutSeconds = 30 });
+
+            await fixture.ExecuteInCatalogAsync("EXEC sp_rename 'crm.Customers.DisplayName', 'DisplayNameMoved', 'COLUMN';", timeout.Token);
+            var result = await executor.ExecuteAsync(
+                new CqmQuery(new CqmEntitySource("crm.Customers", "c"), new CqmPage(2, 0), select: [Item("name", "c.DisplayName")]),
+                snapshot,
+                cancellationToken: timeout.Token);
+
+            Assert.False(result.Succeeded);
+            var error = Assert.Single(result.Errors);
+            Assert.Equal("execution.sourceSchemaChanged", error.Code);
+            Assert.DoesNotContain("DisplayName", error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Customers", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
     private static async Task<CatalogSnapshot> Snapshot(SqlServerReportingCatalogFixture fixture, CancellationToken cancellationToken)
     {
         var introspector = new SqlServerCatalogIntrospector(

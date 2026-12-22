@@ -20,7 +20,7 @@ public static class JsonApiProblems
         CqmValidationErrorCodes.JsonInvalid or CqmValidationErrorCodes.SchemaViolation or CqmValidationErrorCodes.DeserializationFailed => StatusCodes.Status400BadRequest,
         "execution.cancelled" => 499,
         "execution.timeout" => StatusCodes.Status504GatewayTimeout,
-        "execution.sourceUnavailable" or "execution.busy" or "gateway.notReady" => StatusCodes.Status503ServiceUnavailable,
+        "execution.sourceUnavailable" or "execution.sourceSchemaChanged" or "execution.busy" or "gateway.notReady" => StatusCodes.Status503ServiceUnavailable,
         "catalog.entityNotFound" => StatusCodes.Status404NotFound,
         "request.mediaTypeUnsupported" => StatusCodes.Status415UnsupportedMediaType,
         "request.notAcceptable" => StatusCodes.Status406NotAcceptable,
@@ -92,6 +92,14 @@ public static class JsonApiProblems
         CqmValidationErrorCodes.JsonInvalid when error.Message.Contains("malformed", StringComparison.OrdinalIgnoreCase) =>
             "The request body is not valid JSON.",
         CqmValidationErrorCodes.DeserializationFailed => "The request body does not match the CQM contract.",
+        // Execution failures come from the data provider: only a fixed sentence per code ever reaches a caller.
+        "execution.cancelled" => "The query was cancelled.",
+        "execution.timeout" => "The query timed out.",
+        "execution.busy" => "The gateway is at its concurrent query limit; retry shortly.",
+        "execution.sourceUnavailable" => "The reporting source is unavailable.",
+        "execution.sourceSchemaChanged" => "The reporting source no longer matches the active catalog; an administrator must refresh it.",
+        "execution.resultTooLarge" => "A single result row exceeds the configured result size budget.",
+        var code when code.StartsWith("execution.", StringComparison.Ordinal) => "The query could not be executed.",
         _ => error.Message,
     };
 }

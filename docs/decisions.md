@@ -43,6 +43,7 @@ supersedes the old one and a new row here. The product baseline remains [the han
 | [ADR 0025](decisions/0025-protected-backoffice.md) | 2026-12-21 | Protected backoffice: separate admin session, audited operations, catalog recovery/retention, permanent source-failure classification | Accepted for implementation (SQL-11); owner confirms by merge |
 | [ADR 0026](decisions/0026-odata-read-only-profile.md) | 2026-12-22 | OData v1 read-only profile: library use without a query bypass, entity-set/property naming, type mapping, paging and explicit unsupported features | Accepted for implementation (SQL-12); owner confirms by merge |
 | [ADR 0027](decisions/0027-mcp-streamable-http-surface.md) | 2026-12-22 | MCP Streamable HTTP surface: stateless transport, Origin and input limits, seven strict tools, tool-error model, Markdown as data | Accepted for implementation (SQL-13); owner confirms by merge |
+| [ADR 0028](decisions/0028-hardening-recovery-and-supply-chain.md) | 2026-12-22 | Hardening: fail-closed key state, single-instance lock, readiness probe, bounded admission, schema-drift code, log floor, supply-chain audit | Accepted for implementation (SQL-15); owner confirms by merge |
 
 ## Pending owner decisions
 
