@@ -51,6 +51,9 @@ internal sealed class ODataExpressionTranslator(ODataEntitySet set, string alias
 
     public CqmExpression Translate(SingleValueNode node) => Visit(node, null);
 
+    /// <summary>Translates a <c>$filter</c> root: a condition, so a bare Boolean property or literal becomes <c>x eq true</c>.</summary>
+    public CqmExpression TranslateFilter(SingleValueNode node) => Predicate(node);
+
     public CqmFieldExpression Field(ODataModelProperty property) => new($"{alias}.{property.Field}");
 
     private CqmExpression Visit(SingleValueNode node, CanonicalScalarType? hint)
@@ -74,7 +77,7 @@ internal sealed class ODataExpressionTranslator(ODataEntitySet set, string alias
             case UnaryOperatorNode unary:
                 return unary.OperatorKind switch
                 {
-                    UnaryOperatorKind.Not => new CqmOperatorExpression(CqmOperator.Not, [Visit(unary.Operand, null)]),
+                    UnaryOperatorKind.Not => new CqmOperatorExpression(CqmOperator.Not, [Predicate(unary.Operand)]),
                     UnaryOperatorKind.Negate => new CqmOperatorExpression(CqmOperator.Negate, [Visit(unary.Operand, null)]),
                     _ => throw Unsupported("The unary operator is not supported."),
                 };
@@ -90,9 +93,66 @@ internal sealed class ODataExpressionTranslator(ODataEntitySet set, string alias
         }
     }
 
+    /// <summary>
+    /// A condition position (the filter root and the operands of and/or/not). T-SQL does not accept a bit column or a bound
+    /// parameter as a predicate, so a bare Boolean property or literal is spelled <c>x eq true</c>.
+    /// </summary>
+    private CqmExpression Predicate(SingleValueNode node)
+    {
+        var inner = node;
+        while (inner is ConvertNode convert)
+        {
+            inner = convert.Source;
+        }
+
+        var visited = Visit(node, null);
+        return inner is SingleValuePropertyAccessNode or ConstantNode
+            ? new CqmOperatorExpression(CqmOperator.Eq, [visited, ODataLiterals.FromClr(true, null)])
+            : visited;
+    }
+
+    /// <summary>
+    /// Flattens a chain of the same logical operator into one n-ary application, so a filter with many terms costs one
+    /// expression level (not one per term) against the CQM depth budget. Iterative: the chain can be thousands deep.
+    /// </summary>
+    private CqmOperatorExpression Junction(BinaryOperatorNode root)
+    {
+        var kind = root.OperatorKind;
+        var operands = new List<SingleValueNode>();
+        var pending = new Stack<SingleValueNode>();
+        pending.Push(root.Right);
+        pending.Push(root.Left);
+        while (pending.Count > 0)
+        {
+            var next = pending.Pop();
+            var unwrapped = next;
+            while (unwrapped is ConvertNode convert)
+            {
+                unwrapped = convert.Source;
+            }
+
+            if (unwrapped is BinaryOperatorNode child && child.OperatorKind == kind)
+            {
+                pending.Push(child.Right);
+                pending.Push(child.Left);
+            }
+            else
+            {
+                operands.Add(next);
+            }
+        }
+
+        return new CqmOperatorExpression(kind == BinaryOperatorKind.And ? CqmOperator.And : CqmOperator.Or, [.. operands.Select(Predicate)]);
+    }
+
     private CqmOperatorExpression Binary(BinaryOperatorNode node)
     {
         var kind = node.OperatorKind;
+        if (kind is BinaryOperatorKind.And or BinaryOperatorKind.Or)
+        {
+            return Junction(node);
+        }
+
         if (kind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual && (IsNull(node.Left) || IsNull(node.Right)))
         {
             var operand = IsNull(node.Left) ? node.Right : node.Left;
@@ -323,7 +383,7 @@ internal static class ODataLiterals
                     CanonicalScalarType.Date);
             case TimeOfDay time:
                 return new CqmLiteralExpression(
-                    JsonSerializer.SerializeToElement(new TimeOnly(time.Hours, time.Minutes, time.Seconds).Add(TimeSpan.FromTicks(time.Milliseconds * TimeSpan.TicksPerMillisecond)).ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture)),
+                    JsonSerializer.SerializeToElement(new TimeOnly(time.Ticks).ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture)),
                     CanonicalScalarType.Time);
             case DateTimeOffset moment when hint == CanonicalScalarType.DateTime:
                 return new CqmLiteralExpression(

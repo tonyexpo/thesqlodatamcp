@@ -32,10 +32,12 @@ fail explicitly.
   Every exclusion is recorded as a stable reason (`odata.noKey`, `odata.disabled`, `odata.keyNullable`,
   `odata.keyUnsupportedType`, `odata.nameInvalid`, `odata.nameDuplicate`, `odata.typeUnsupported`, `odata.noProperties`)
   on the model; hidden entities are not even listed.
-- **Names are deterministic and stable across revisions.** The set name is the overlay `odata.entitySetName` when it is a
-  valid EDM identifier and unique, otherwise `schema.object` with every character outside letters, digits and `_`
-  replaced by `_` (so `sales.Orders` is `sales_Orders`); the type is `<Set>Type` in namespace `Gateway`, container
-  `Container`. A property is the physical column name when it is a valid identifier, otherwise sanitized the same way
+- **Names are deterministic and stable across revisions.** The set name is the overlay `odata.entitySetName` when one is
+  configured, otherwise `schema.object` with every character outside letters, digits and `_` replaced by `_` (so
+  `sales.Orders` is `sales_Orders`; a collision between two generated names gets an ordinal suffix). A configured name that is
+  not a valid EDM identifier or repeats another set's name is an owner mistake and excludes that entity with
+  `odata.nameInvalid` / `odata.nameDuplicate`, rather than silently renaming it. The type is `<Set>Type` in namespace
+  `Gateway`, container `Container`. A property is the physical column name when it is a valid identifier, otherwise sanitized the same way
   (leading digit gets `_`); a collision gets `_<ordinal>`. Identifiers never depend on other entities appearing or
   disappearing, so client bookmarks and Power BI queries survive a refresh.
 
@@ -68,6 +70,11 @@ that store local times are displayed with a `Z` they do not carry.
   and `@alias` parameters are passed to the parser unchanged.
 - `$filter` supports `eq ne gt ge lt le and or not`, `in`, `add sub mul div mod`, unary minus, `null` comparison,
   `contains startswith endswith length tolower toupper trim concat substring year month day round floor ceiling`.
+  A bare Boolean property or literal used as a condition (`$filter=Active`, `not Active`, `Active and …`) is spelled
+  `x eq true`, because T-SQL does not accept a bit column as a predicate. Chains of the same `and`/`or` are one n-ary
+  application. `ne`, `not` and comparisons follow SQL three-valued logic: a row whose operand is NULL is not returned by
+  `x ne 5` or `not (x eq 5)`, unlike OData's null-as-value reading, and this is identical over JSON, MCP and OData
+  (use `x eq null`/`x ne null` to test for NULL). `length` ignores trailing spaces (SQL `LEN`).
   `substring` is rebased from OData's zero-based index to the CQM's one-based start. Operand types are checked by the CQM
   type checker, not by OData promotion: where OData promotes a `Date` to a `DateTimeOffset` the query is rejected with a
   CQM type error (400).
@@ -81,8 +88,11 @@ that store local times are displayed with a `Z` they do not carry.
   adapter reads one extra row to know whether a next page exists; `@odata.nextLink` is absolute on `Hosting:PublicBaseUrl`
   (or the request origin) and carries the original query with `$skip` advanced and `$top` reduced to what is left.
   `$top` that fits in one page never produces a link. The link uses `$skip`, so there is no server-held token.
+- The query the adapter builds is round-tripped through the CQM serializer and strict parser before it runs, so OData obeys
+  exactly the structural budgets of the JSON contract (arguments per operator, ordering keys, select width, expression depth).
 - The key is appended to the order as a tie-breaker, so every page of a read is deterministic.
-- Paging is offset based and shares the CQM budget: `offset + limit` cannot exceed `Query:MaxRows` (default 10,000). A
+- Paging is offset based and shares the CQM budget: `offset + limit` cannot exceed `Query:MaxRows` (default 10,000), where
+  `limit` includes the one probe row, so with the default page size the last reachable page ends one row before the budget. A
   client that pages beyond it gets a 400 `cqm.limitExceeded` instead of silently truncated data. Raise `Query:MaxRows`
   for larger tables; keyset paging is a v3 candidate.
 

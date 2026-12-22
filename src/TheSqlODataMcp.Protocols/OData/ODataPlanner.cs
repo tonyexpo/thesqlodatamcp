@@ -3,6 +3,7 @@ using Microsoft.OData;
 using Microsoft.OData.UriParser;
 using TheSqlODataMcp.Core.Catalog;
 using TheSqlODataMcp.Core.Cqm;
+using TheSqlODataMcp.Protocols.JsonApi;
 
 namespace TheSqlODataMcp.Protocols.OData;
 
@@ -147,7 +148,7 @@ internal static class ODataPlanner
         }
         else if (query.ContainsKey("$filter"))
         {
-            where = Translate(() => parser.ParseFilter() is { } filter ? translator.Translate(filter.Expression) : null, "$filter");
+            where = Translate(() => parser.ParseFilter() is { } filter ? translator.TranslateFilter(filter.Expression) : null, "$filter");
         }
 
         var orderBy = new List<CqmOrderBy>();
@@ -231,7 +232,7 @@ internal static class ODataPlanner
         {
             Kind = kind,
             Set = set,
-            Query = cqm,
+            Query = Canonicalize(cqm, options),
             Selected = selected,
             IsProjection = selected.Count != set.Properties.Count,
             IncludeCount = includeCount,
@@ -271,6 +272,33 @@ internal static class ODataPlanner
 
         var selected = set.Properties.Where(property => names.Contains(property.Name)).ToArray();
         return selected.Length == 0 ? throw Invalid("$select") : selected;
+    }
+
+    /// <summary>
+    /// The adapter builds its query as an object graph, which skips the structural budgets the JSON adapter gets from
+    /// <see cref="CqmJson.Deserialize(string, CqmLimits)"/> (arguments, widths, depth). Round-tripping through the same
+    /// serializer and strict parser makes OData run exactly what the JSON contract would accept, and nothing else.
+    /// </summary>
+    private static CqmQuery Canonicalize(CqmQuery query, ODataOptions options)
+    {
+        string json;
+        try
+        {
+            json = CqmJson.Serialize(query, options.QueryLimits.Structural);
+        }
+        catch (Exception exception) when (exception is System.Text.Json.JsonException or NotSupportedException or InvalidOperationException)
+        {
+            throw new ODataRequestException(400, ODataErrorCodes.InvalidQueryOption, "The query exceeds the configured limits.");
+        }
+
+        var parsed = CqmJson.Deserialize(json, options.QueryLimits.Structural);
+        if (!parsed.Succeeded)
+        {
+            var first = parsed.Errors[0];
+            throw new ODataRequestException(400, first.Code, JsonApiProblems.Sanitize(first));
+        }
+
+        return parsed.Query!;
     }
 
     private static CqmExpression KeyFilter(ODataEntitySet set, KeySegment key)

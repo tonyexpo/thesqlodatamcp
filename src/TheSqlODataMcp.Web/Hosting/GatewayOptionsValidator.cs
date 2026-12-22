@@ -80,7 +80,10 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
         ValidateSecurity(options.Security, errors);
         ValidateHosting(options.Hosting, errors);
         ValidateMcp(options.Mcp, errors);
-        ValidateOData(options.OData, options.Query, errors);
+        if (options.Features.OData)
+        {
+            ValidateOData(options.OData, options.Query, errors);
+        }
 
         return errors.Count == 0
             ? ValidateOptionsResult.Success

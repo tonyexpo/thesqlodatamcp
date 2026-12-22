@@ -134,6 +134,7 @@ public sealed class ODataSqlServerIntegrationTests
                 timeout.Token);
             Assert.Equal(HttpStatusCode.OK, temporal.StatusCode);
             using var temporalDocument = JsonDocument.Parse(await temporal.Content.ReadAsStringAsync(timeout.Token));
+            Assert.NotEqual(0, temporalDocument.RootElement.GetProperty("value").GetArrayLength());
             foreach (var item in temporalDocument.RootElement.GetProperty("value").EnumerateArray())
             {
                 Assert.StartsWith("2024-01-12T", item.GetProperty("InvoiceDate").GetString(), StringComparison.Ordinal);

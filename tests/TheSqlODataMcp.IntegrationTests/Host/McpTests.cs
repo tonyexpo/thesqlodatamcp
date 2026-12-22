@@ -31,6 +31,13 @@ public sealed class McpTests
 
     private static readonly string[] DescribeNames = ["sales.Customers", "sales.OrderLines", "sales.Totals", "sales.Nope"];
 
+    private static readonly string[] AnonymousRoutes =
+    [
+        "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/{**resource}", "/connect/authorize", "/connect/register", "/connect/token", "/health/live", "/health/ready",
+    ];
+
+    private static readonly string[] MissingName = ["sales.Missing"];
+
     private static readonly string[] OneName = ["sales.Customers"];
 
     private static readonly string[] DescribeAll = ["sales.Customers", "sales.Totals", "sales.Audit", "sales.Secrets", "sales.Missing"];
@@ -165,6 +172,75 @@ public sealed class McpTests
             Assert.True(evaluation.IsValid, tool + " does not conform: " + result.StructuredContent!.Value.GetRawText());
             Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Text(result)), JsonNode.Parse(result.StructuredContent.Value.GetRawText())), tool + ": text and structured content differ.");
         }
+    }
+
+    [Fact]
+    public async Task EdgeAndFailureResultsConformToTheirSchemasAndTheEvaluatorRejectsBrokenOnes()
+    {
+        await using var fixture = await StartAsync();
+        await using var client = await ConnectAsync(fixture);
+        var tools = (await client.ListToolsAsync()).ToDictionary(static tool => tool.Name, static tool => tool.ProtocolTool);
+
+        static bool Conforms(Tool tool, JsonNode? data) =>
+            JsonSchema.FromText(tool.OutputSchema!.Value.GetRawText()).Evaluate(data, new EvaluationOptions { OutputFormat = OutputFormat.List }).IsValid;
+
+        var invalid = await client.CallToolAsync("validate_query", Arguments(EntityQuery.Replace("sales.Customers", "sales.Secrets", StringComparison.Ordinal)));
+        var invalidData = JsonNode.Parse(invalid.StructuredContent!.Value.GetRawText());
+        Assert.False(invalidData!["valid"]!.GetValue<bool>());
+        Assert.True(Conforms(tools["validate_query"], invalidData));
+
+        var malformed = await client.CallToolAsync("validate_query", Arguments("""{"version":"1.0"}"""));
+        Assert.True(Conforms(tools["validate_query"], JsonNode.Parse(malformed.StructuredContent!.Value.GetRawText())));
+
+        var none = await client.CallToolAsync("search_catalog", new Dictionary<string, object?> { ["query"] = "zzzzzz" });
+        var noneData = JsonNode.Parse(none.StructuredContent!.Value.GetRawText());
+        Assert.Empty(noneData!["matches"]!.AsArray());
+        Assert.True(Conforms(tools["search_catalog"], noneData));
+
+        var missing = await client.CallToolAsync("describe_entities", new Dictionary<string, object?> { ["entities"] = MissingName });
+        Assert.True(Conforms(tools["describe_entities"], JsonNode.Parse(missing.StructuredContent!.Value.GetRawText())));
+
+        // The evaluator has teeth: a missing required member, a wrong type and an undeclared member are all refused.
+        var capabilities = JsonNode.Parse((await client.CallToolAsync("get_query_capabilities", new Dictionary<string, object?>())).StructuredContent!.Value.GetRawText())!.AsObject();
+        Assert.True(Conforms(tools["get_query_capabilities"], capabilities));
+        var withoutLimits = capabilities.DeepClone().AsObject();
+        withoutLimits.Remove("limits");
+        Assert.False(Conforms(tools["get_query_capabilities"], withoutLimits));
+        var wrongType = capabilities.DeepClone().AsObject();
+        wrongType["catalogRevision"] = "one";
+        Assert.False(Conforms(tools["get_query_capabilities"], wrongType));
+        var extra = capabilities.DeepClone().AsObject();
+        extra["sql"] = "select 1";
+        Assert.False(Conforms(tools["get_query_capabilities"], extra));
+        var badEnum = JsonNode.Parse(invalid.StructuredContent!.Value.GetRawText())!.AsObject();
+        badEnum["queryClass"] = "sideways";
+        Assert.False(Conforms(tools["validate_query"], badEnum));
+    }
+
+    [Fact]
+    public async Task EveryRoutedEndpointRequiresAuthorizationWithAllThreeAdaptersEnabled()
+    {
+        await using var fixture = await StartAsync(configure: settings =>
+        {
+            settings["Features:JsonApi"] = "true";
+            settings["Features:HttpQueryMethod"] = "true";
+        });
+        var unprotected = fixture.Host.Services.GetServices<Microsoft.AspNetCore.Routing.EndpointDataSource>()
+            .SelectMany(source => source.Endpoints)
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Where(static endpoint => !endpoint.Metadata.OfType<Microsoft.AspNetCore.Authorization.IAuthorizeData>().Any())
+            .Select(static endpoint => endpoint.RoutePattern.RawText ?? string.Empty)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        // The same reviewed allow-list as the JSON API guard: health, the OAuth protocol routes and nothing else.
+        Assert.Equal(AnonymousRoutes, unprotected);
+        var routes = fixture.Host.Services.GetServices<Microsoft.AspNetCore.Routing.EndpointDataSource>()
+            .SelectMany(source => source.Endpoints).OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Select(static endpoint => endpoint.RoutePattern.RawText ?? string.Empty).ToArray();
+        Assert.Contains(routes, static route => route.StartsWith("/mcp", StringComparison.Ordinal));
+        Assert.Contains(routes, static route => route.StartsWith("/odata", StringComparison.Ordinal));
+        Assert.Contains(routes, static route => route.StartsWith("/api/v1", StringComparison.Ordinal));
     }
 
     [Fact]

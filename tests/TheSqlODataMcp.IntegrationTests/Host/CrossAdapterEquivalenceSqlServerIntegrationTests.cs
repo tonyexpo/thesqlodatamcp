@@ -68,6 +68,34 @@ public sealed class CrossAdapterEquivalenceSqlServerIntegrationTests
             "/odata/crm_Customers?$select=CustomerId,CustomerCode&$filter=startswith(CustomerCode,'C00') and contains(DisplayName,'Customer 1') and length(DisplayName) gt 10&$orderby=CustomerId&$top=20&$count=true",
             ExpectedTotalAtLeast: 1),
         new(
+            "condition-position booleans",
+            """
+            {"version":"1.0","from":{"entity":"crm.Customers","alias":"c"},
+             "select":[{"expression":{"field":"c.CustomerId"},"alias":"CustomerId"},{"expression":{"field":"c.IsActive"},"alias":"IsActive"}],
+             "where":{"operator":"and","arguments":[
+               {"operator":"eq","arguments":[{"field":"c.IsActive"},{"value":true}]},
+               {"operator":"not","arguments":[{"operator":"eq","arguments":[{"field":"c.IsActive"},{"value":false}]}]},
+               {"operator":"or","arguments":[
+                 {"operator":"eq","arguments":[{"field":"c.IsActive"},{"value":true}]},
+                 {"operator":"eq","arguments":[{"field":"c.CountryCode"},{"value":"US"}]},
+                 {"operator":"eq","arguments":[{"field":"c.CountryCode"},{"value":"GB"}]}]}]},
+             "orderBy":[{"expression":{"field":"c.CustomerId"},"direction":"asc"}],
+             "page":{"limit":15,"offset":5},"includeTotalCount":true}
+            """,
+            "/odata/crm_Customers?$select=CustomerId,IsActive&$filter=IsActive and not (IsActive eq false) and (IsActive or CountryCode eq 'US' or CountryCode eq 'GB')&$orderby=CustomerId&$top=15&$skip=5&$count=true",
+            ExpectedTotalAtLeast: 100),
+        new(
+            "bare boolean and negated boolean",
+            """
+            {"version":"1.0","from":{"entity":"crm.Customers","alias":"c"},
+             "select":[{"expression":{"field":"c.CustomerId"},"alias":"CustomerId"},{"expression":{"field":"c.IsActive"},"alias":"IsActive"}],
+             "where":{"operator":"not","arguments":[{"operator":"eq","arguments":[{"field":"c.IsActive"},{"value":true}]}]},
+             "orderBy":[{"expression":{"field":"c.CustomerId"},"direction":"asc"}],
+             "page":{"limit":50,"offset":0},"includeTotalCount":true}
+            """,
+            "/odata/crm_Customers?$select=CustomerId,IsActive&$filter=not IsActive&$orderby=CustomerId&$top=50&$count=true",
+            ExpectedTotalAtLeast: 10),
+        new(
             "set membership and disjunction",
             """
             {"version":"1.0","from":{"entity":"crm.Customers","alias":"c"},

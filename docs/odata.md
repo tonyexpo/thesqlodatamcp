@@ -17,7 +17,7 @@ Enable it with `Features:OData=true`; every route requires an OAuth access token
 | Hidden / disabled entities | absent | 404, indistinguishable from a missing set |
 | Collection `GET Set` | yes | server-driven paging, deterministic key order |
 | Entity by key `Set(1)`, `Set(A=1,B='x')` | yes | parentheses syntax; slash-key syntax no |
-| `Set/$count` | yes | plain text, honours `$filter` |
+| `Set/$count` | yes | `text/plain`, honours `$filter` |
 | Property value, `$value`, `$ref`, `$entity`, `$batch` | no | 501 |
 | Navigation properties, `$expand` | no | v2; 501 |
 | Writes (`POST`, `PUT`, `PATCH`, `DELETE`) | never | 405 `Allow: GET` |
@@ -49,6 +49,10 @@ Enable it with `Features:OData=true`; every route requires an OAuth access token
 | Number | `round floor ceiling` |
 | Not supported | `has`, `indexof`, `hour/minute/second`, `now`, `date`, `time`, `cast`, `isof`, `any/all`, lambda, geo, `matchesPattern` — 501 `odata.unsupportedFilter` |
 
+A bare Boolean property is a valid condition (`$filter=Active`, `not Active`). Comparisons follow SQL three-valued logic: a
+NULL operand is neither equal nor unequal, so `x ne 5` and `not (x eq 5)` do not return rows where `x` is NULL; test NULL
+explicitly with `x eq null` / `x ne null`. `length` ignores trailing spaces. Long `and`/`or` chains are fine (up to 100 terms).
+
 String matching (`contains`, `startswith`, `endswith`) follows the source column's collation and matches `%`, `_` and `[`
 literally. Operand types follow the CQM type rules, not OData promotion (a `Date` column is not comparable to a
 `DateTimeOffset` literal).
@@ -67,7 +71,8 @@ See the mapping table in the ADR. A zone-less SQL timestamp (`datetime`, `dateti
 | Request target | 8,192 bytes | fixed |
 | Result bytes per request | 10 MiB | `Query:MaxResultBytes` |
 
-Paging beyond the row budget answers 400 `cqm.limitExceeded`; raise `Query:MaxRows` for larger tables.
+Paging beyond the row budget answers 400 `cqm.limitExceeded`: offset + page size + the one probe row cannot exceed
+`Query:MaxRows`, so the last page that can be read ends one row before the budget; raise `Query:MaxRows` for larger tables.
 
 ## Interoperability evidence
 

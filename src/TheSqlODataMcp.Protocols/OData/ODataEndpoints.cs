@@ -80,6 +80,10 @@ public static class ODataEndpoints
                     RequireXml(context.Request);
                     await WriteMetadataAsync(context, model).ConfigureAwait(false);
                     break;
+                case ODataRequestKind.Count:
+                    RequireText(context.Request);
+                    await ExecuteAsync(context, options, snapshot, model, plan, baseUrl).ConfigureAwait(false);
+                    break;
                 default:
                     RequireJson(context.Request);
                     await ExecuteAsync(context, options, snapshot, model, plan, baseUrl).ConfigureAwait(false);
@@ -301,6 +305,32 @@ public static class ODataEndpoints
         throw new ODataRequestException(406, ODataErrorCodes.NotAcceptable, "Supported response media type: application/json (odata.metadata=minimal).");
     }
 
+    /// <summary><c>/$count</c> answers <c>text/plain</c> (OData 4.01 part 1 §11.2.9); a JSON-only Accept is refused.</summary>
+    private static void RequireText(HttpRequest request)
+    {
+        var accept = request.GetTypedHeaders().Accept;
+        if (accept.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var candidate in accept)
+        {
+            if ((candidate.Quality ?? 1.0) <= 0)
+            {
+                continue;
+            }
+
+            if (candidate.MatchesAllTypes
+                || (candidate.Type.Equals("text", StringComparison.OrdinalIgnoreCase) && (candidate.MatchesAllSubTypes || candidate.SubType.Equals("plain", StringComparison.OrdinalIgnoreCase))))
+            {
+                return;
+            }
+        }
+
+        throw new ODataRequestException(406, ODataErrorCodes.NotAcceptable, "$count is served as text/plain.");
+    }
+
     private static void RequireXml(HttpRequest request)
     {
         var accept = request.GetTypedHeaders().Accept;
@@ -383,14 +413,16 @@ public static class ODataEndpoints
 internal sealed class ODataModelCache
 {
     private readonly object gate = new();
-    private (ICatalogSnapshot Snapshot, ODataModel Model)? current;
+    private Entry? current;
+
+    private sealed record Entry(ICatalogSnapshot Snapshot, ODataModel Model);
 
     public ODataModel Get(ICatalogSnapshot snapshot)
     {
-        var cached = current;
-        if (cached is { } hit && ReferenceEquals(hit.Snapshot, snapshot))
+        var cached = Volatile.Read(ref current);
+        if (cached is not null && ReferenceEquals(cached.Snapshot, snapshot))
         {
-            return hit.Model;
+            return cached.Model;
         }
 
         lock (gate)
@@ -401,7 +433,7 @@ internal sealed class ODataModelCache
             }
 
             var model = ODataModelBuilder.Build(snapshot);
-            current = (snapshot, model);
+            Volatile.Write(ref current, new Entry(snapshot, model));
             return model;
         }
     }
