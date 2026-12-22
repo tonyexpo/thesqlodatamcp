@@ -201,6 +201,52 @@ public sealed partial class OAuthFlowTests
     }
 
     [Fact]
+    public async Task ATokenWhoseAudienceIsNotThisGatewayIsRefusedByTheProtectedEndpointsEvenWithTheRightIssuer()
+    {
+        // The authorization server never issues such a token (AResourceOutsideThisGatewayIsRefused), so the test makes the
+        // server stamp a foreign audience on the access token after its own handlers ran. Same issuer, same keys, valid and
+        // unexpired: only the audience can make the protected endpoint refuse it.
+        await using var fixture = await OAuthFixture.StartAsync(
+            new OAuthDirectory(),
+            owned: true,
+            services: services => services.AddOpenIddict().AddServer(options =>
+                options.AddEventHandler<OpenIddict.Server.OpenIddictServerEvents.ProcessSignInContext>(builder =>
+                    builder.UseInlineHandler(context =>
+                    {
+                        context.AccessTokenPrincipal?.SetAudiences("https://foreign.example/api");
+                        return default;
+                    }).SetOrder(OpenIddict.Server.OpenIddictServerHandlers.PrepareAccessTokenPrincipal.Descriptor.Order + 1))));
+        var clientId = await fixture.RegisterAsync();
+        var approval = await fixture.CreateApprovalTokenAsync();
+        var pkce = Pkce.Create();
+        var code = await fixture.AuthorizeAsync(clientId, pkce.Challenge, approval.Secret, resource: Base + "/mcp");
+        var access = (await fixture.ExchangeAsync(clientId, code, pkce.Verifier, resource: Base + "/mcp")).GetProperty("access_token").GetString()!;
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await fixture.CallApiAsync(access));
+    }
+
+    [Fact]
+    public async Task ATokenIssuedForAnotherPublicAddressIsRefusedByTheProtectedEndpoints()
+    {
+        using var directory = new OAuthDirectory();
+        string access;
+        await using (var first = await OAuthFixture.StartAsync(directory))
+        {
+            var clientId = await first.RegisterAsync();
+            var approval = await first.CreateApprovalTokenAsync();
+            var pkce = Pkce.Create();
+            var code = await first.AuthorizeAsync(clientId, pkce.Challenge, approval.Secret, resource: Base + "/mcp");
+            access = (await first.ExchangeAsync(clientId, code, pkce.Verifier, resource: Base + "/mcp")).GetProperty("access_token").GetString()!;
+            Assert.Equal(HttpStatusCode.OK, await first.CallApiAsync(access));
+        }
+
+        // The same control store and keys, a gateway reachable at another address: the token names a resource that is
+        // not this gateway's, so every protected endpoint refuses it although the token itself is valid and unexpired.
+        await using var moved = await OAuthFixture.StartAsync(directory, settings => settings["Hosting:PublicBaseUrl"] = "https://moved.gateway.test");
+        Assert.Equal(HttpStatusCode.Unauthorized, await moved.CallApiAsync(access));
+    }
+
+    [Fact]
     public async Task ARealOAuthTokenForTheMcpResourceDrivesAnMcpClientUntilItIsRevoked()
     {
         await using var fixture = await OAuthFixture.StartAsync(static settings => settings["Features:Mcp"] = "true");

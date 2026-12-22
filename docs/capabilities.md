@@ -6,6 +6,9 @@ shown as a default, because the operator can change it in configuration. Detaile
 [Canonical Query Model](cqm.md), [OData profile](odata.md), [security model](security.md) and the
 [operator guides](guides/README.md).
 
+Links to decisions, the backlog, status and QA pages resolve in the source repository; an archive ships only the guides, the
+security model, the OData profile, the CQM document, this page and the release notes.
+
 ## What the gateway is, and is not
 
 The gateway is a self-hosted, **read-only** data gateway in front of one SQL Server source. It exposes the same data to
@@ -16,7 +19,7 @@ AI assistants (MCP), to OData clients and to plain HTTP clients (a versioned JSO
 | Read-only: no write path exists in any adapter; the operator also provisions a read-only SQL login ([operations guide](guides/operations.md)) | A SQL console: callers never send SQL or SQL fragments |
 | One parameterized `SELECT` per operation; caller values are SQL parameters, never query text | A BI platform, ETL tool or data warehouse |
 | Catalog-only identifiers: every table, view, column and alias resolves against the active catalog snapshot, never against request text | A schema browser for hidden objects: a hidden or excluded entity answers exactly like a missing one |
-| Authenticated: every data route needs an OAuth access token issued by the gateway; only `/health/live` and `/health/ready` are anonymous | A multi-instance or multi-source service (one instance, one SQL Server source, one SQLite control store) |
+| Authenticated: every data route needs an OAuth access token issued by the gateway; `/health/live` and `/health/ready` are the only anonymous status routes; the OAuth endpoints (discovery, registration, authorization, token) and the `/admin` sign-in page must be reachable without a token because they issue one | A multi-instance or multi-source service (one instance, one SQL Server source, one SQLite control store) |
 
 The gateway does not itself enforce read-only at the database. The shipped design relies on the operator giving it a
 login without write rights; the least-privilege proof runs against a login that cannot write
@@ -41,7 +44,7 @@ it against the catalog, type-checks, normalizes, plans and compiles it, and the 
 | MCP | `Features:Mcp` | `/mcp` (Streamable HTTP) | The arguments of `query_data`, `aggregate_data` and `validate_query` are a CQM document ([ADR 0027](decisions/0027-mcp-streamable-http-surface.md)) |
 | OData 4.01 (read-only profile) | `Features:OData` | `/odata` | The URL (`$filter`, `$select`, `$orderby`, `$top`, `$skip`, `$count`) is rebuilt into CQM and re-validated; nothing is passed through ([ADR 0026](decisions/0026-odata-read-only-profile.md)) |
 
-Because the three adapters share one engine, the same query returns the same rows through each of them.
+Because the three adapters share one engine, a query returns the same rows through every adapter that can express it (OData has no joins, grouping or aggregates).
 `CrossAdapterEquivalenceSqlServerIntegrationTests` runs a shared corpus through JSON `POST`, JSON `QUERY`, MCP and OData
 against a real SQL Server. Public adapters see the catalog only through `CatalogReadView` (`CatalogBoundaryTests`).
 
@@ -85,7 +88,7 @@ a fixed sentence per code for execution failures and never echo request fragment
 | 400 | `cqm.jsonInvalid`, `cqm.schemaViolation`, `cqm.deserializationFailed` and the codes of the same family | Malformed or contract-violating request body |
 | 404 | `catalog.entityNotFound` | Entity not exposed or not present |
 | 406, 413, 415 | `request.notAcceptable`, `request.tooLarge`, `request.mediaTypeUnsupported` | Content negotiation or body-size refusal |
-| 422 | any other `cqm.*` code | Bound against the catalog and rejected (unknown entity or field, type mismatch, limit exceeded, ...) |
+| 422 | any other `cqm.*` code, and `execution.resultTooLarge` | Bound against the catalog and rejected (unknown entity or field, type mismatch, limit exceeded, ...); a single row larger than the result budget is `execution.resultTooLarge` |
 | 499, 503, 504 | `execution.cancelled`; `execution.sourceUnavailable`, `execution.sourceSchemaChanged`, `execution.busy`, `gateway.notReady`; `execution.timeout` | Execution conditions; `503` carries `Retry-After` (1 s for `execution.busy`, otherwise 5 s) |
 | 500 | `server.error` | Unexpected failure; generic body, no stack |
 
@@ -120,7 +123,7 @@ actually configured (`maxRows`, `maxPageSize`, `maxSelectItems`, `maxJoins`, `ma
 
 **Results and errors.** A successful call returns structured content that conforms to the tool's output schema, plus the
 same JSON as text. A failure the caller can act on is a tool error (`isError`) with `error.code`, `error.message`,
-`error.retryable`, up to 100 `errors` and `totalErrors`; unknown arguments are `mcp.invalidArguments`. Source failures
+`error.retryable`, up to 100 `errors` and `totalErrors`; the four catalog tools refuse unknown arguments as `mcp.invalidArguments`, while a query tool hands its arguments to the CQM deserializer, whose strict `cqm.*` errors apply. Source failures
 are retryable except `execution.sourceSchemaChanged`, which needs the operator to refresh the catalog. Only an unknown tool
 name is a protocol error. While no catalog is active, tools answer `gateway.notReady` (retryable).
 
@@ -208,8 +211,9 @@ child-process resource oracles in `ResourceIsolationTests`.
 | Writes | None. No insert, update, delete, DDL or stored-procedure path in any adapter; OData write methods answer `405` | [security.md](security.md), [odata.md](odata.md) |
 | Raw SQL | Callers cannot send SQL or SQL fragments; identifiers come only from the catalog | [ADR 0016](decisions/0016-cqm-v1-contract.md) |
 | OData navigation and `$expand` | Not supported (`501`); relationships are available through CQM joins on MCP and JSON | [odata.md](odata.md) |
-| OData `$batch`, `$ref`, property and `$value` access, `$search`, `$apply`, `$compute`, `$levels`, `$id`, `$deltatoken`, `$entity`, `$skiptoken`, parameter aliases, actions, functions, singletons, enums, spatial | Not supported (`501`; a request for the path `/odata/$entity` is `404`) | [odata.md](odata.md) |
-| Keyless views over OData | Not exposed (a view needs an overlay `odata.key`); still queryable over MCP and JSON | [odata.md](odata.md) |
+| OData `$batch`, `$ref`, property and `$value` access, `$search`, `$apply`, `$compute`, `$levels`, `$id`, `$deltatoken`, `$entity`, `$skiptoken`, parameter aliases | Not supported (`501`) | [odata.md](odata.md) |
+| OData actions, functions, singletons, enums, spatial types | The model declares none, so a route naming one is `404 odata.notFound` (and `has` is always `400`); a request for the path `/odata/$entity` is also `404` | [odata.md](odata.md) |
+| OData entity sets without a usable key | An entity is an OData set only if it has a primary key (or an overlay `odata.key`) whose fields are all non-nullable and not of type unknown, json, binary or double. Keyless tables and views, and entities with a nullable or unsupported key, are skipped; they stay queryable over MCP and JSON | [odata.md](odata.md) |
 | Other join types, keyset paging | Only `inner` and `left` joins and offset paging | `CqmCapabilities` |
 | MCP resources, prompts and sessions | Tools only; stateless | [ADR 0027](decisions/0027-mcp-streamable-http-surface.md) |
 | Multi-instance or replicated deployment | Single instance on a local file system; a second instance on the same control store is refused | [security.md](security.md), [guides/operations.md](guides/operations.md) |

@@ -78,6 +78,10 @@ step() { echo; echo "=== $*"; }
 
 step "1 install: clean extraction and first start"
 extract "${archive}" "${work}/hostA"
+for shipped in docs/capabilities.md docs/release-notes.md docs/security.md docs/odata.md docs/cqm.md docs/guides/install.md LICENSE THIRD-PARTY-NOTICES.md; do
+  test -s "${work}/hostA/${shipped}" || { echo "FAIL: the archive does not ship ${shipped}"; exit 1; }
+done
+echo "ok: the archive ships the reference pages, the guides, the licence and the notices"
 mkdir -p "${work}/dataA"
 start "${work}/hostA" "${work}/dataA" "${work}/logA1.txt"
 wait_ready 90

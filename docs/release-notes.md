@@ -4,6 +4,9 @@ First release candidate of the v1 gateway. It is **not a final release**: the ow
 reading the open points at the end of this page. Capabilities and limits are in [capabilities.md](capabilities.md); the
 evidence behind each claim is in [release-candidate.md](release-candidate.md).
 
+Links to decisions, the backlog, status and QA pages resolve in the source repository; an archive ships only the guides, the
+security model, the OData profile, the CQM document, this page and the release notes.
+
 ## What it is
 
 A self-hosted, read-only data gateway in front of one SQL Server source. AI assistants (MCP over Streamable HTTP), OData
