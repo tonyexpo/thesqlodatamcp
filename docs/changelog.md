@@ -3,6 +3,20 @@
 ## [Unreleased]
 
 ### Added
+- Milestone 6 / SQL-16 (2026-12-22, ADR 0029, code `ce7e067`, delivery pending): packaging. `eng/publish-artifacts.sh` builds
+  deterministic self-contained `linux-x64` (`.tar.gz`) and `win-x64` (`.zip`) archives with the sample, the guides, licence,
+  third-party notices and both runtime notice files; a `Dockerfile` and `deploy/docker-compose.yml` (read-only root, no
+  capabilities, loopback port, `sample` profile with a throwaway SQL Server); a systemd unit and Windows launcher. The sample
+  database (`deploy/sample/`) is read through a `SELECT`-on-schema login with the audit table denied, covered by a real-SQL
+  test; `eng/smoke-artifact.sh` runs install, restart, same-version upgrade, restore to another directory, key loss and an
+  online-backup restore against real SQL Server, plus oversize bodies on real Kestrel. Operator guides in `docs/guides/`.
+  Unknown top-level configuration sections are refused (Q3-07), configuration failures exit with code 78 and no stack trace
+  (Q3-13), `THIRD-PARTY-NOTICES.md` is generated and checked (SC-07), stray key temp files are removed (REC-10 half), and a
+  clean first start logs no error (WAL enabled inside the migration gate; the Data Protection warm-up that read a missing table
+  is removed). Undeclared-length MCP bodies now answer 413 instead of 500 (Q4c-06).
+- SQL-16 QA: round 1 (`66265cd`) found two P1 (unquoted systemd `Environment=`, hygiene test red on `.env.example`) and P2s, fixed
+  in `a9f5f6b`; round 2 (`a9f5f6b`) found no P0/P1; its first-start race is fixed in `ce7e067`. Gates on `ce7e067`: 1,044
+  non-SQL, 3 fixture-static, 24/24 real SQL, artifact smoke 114 checks. Docker, Windows and a version upgrade are owner UAT.
 - Milestone 6 / SQL-15 (2026-12-22, ADR 0028, code `8cfccdb`, delivery pending): hardening of the finished gateway. The control
   store now fails closed: a database with encrypted state is never given new keys (`security-key-mismatch`, recovered without a
   restart when the right key file returns), a database from a newer gateway is refused untouched, a second instance is refused by

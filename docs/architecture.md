@@ -67,6 +67,12 @@ Protocol syntax never reaches the provider directly. Every request becomes a ver
   through `QueryAdmission` (bounded queue, wait limit), applies one overall deadline and a byte budget on every column, and maps a
   missing object or column to `execution.sourceSchemaChanged`; `GatewayLogFloor` keeps framework categories at Warning even
   against provider-scoped or longer-category configuration.
+- SQL-16 packages it (ADR 0029, [install guide](guides/install.md)): deterministic self-contained `linux-x64`/`win-x64` archives
+  (`eng/publish-artifacts.sh`) and a `Dockerfile` + `deploy/docker-compose.yml`, a sample deployment under `deploy/sample/`,
+  operator guides under `docs/guides/`, generated `THIRD-PARTY-NOTICES.md`. Configuration failures (unknown top-level section,
+  invalid value, unreadable `appsettings.json`) exit with code 78 and a message without stack trace; the control store is put in
+  WAL mode inside the migration gate so the catalog startup and the key ring initialiser never race on a clean first start.
+  `/health/ready` covers startup and control-store state, not a later source outage.
 - `Features:JsonApi|OData|Mcp` switch the adapters on; the host registers them unconditionally and maps only the enabled
   ones. A reflection guard test enumerates every routed endpoint and fails if one outside the reviewed anonymous list
   (health, OAuth protocol routes) lacks authorization (closes Q4c-12).

@@ -16,14 +16,14 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}}@media(max-width:520px){.grid{grid-template-columns:1fr}.card,section{padding:15px}th,td{padding:7px 5px}}
 </style></head><body><main>
 <header><div class="topline"><div><div class="eyebrow">Read-only data gateway · updated 2026-12-22</div><h1>thesqlodatamcp</h1>
-<p class="muted">CQM / SQL Server engine, host, JSON API, OAuth, backoffice, OData and MCP · Milestone 6</p></div><span class="badge">SQL-15 IMPLEMENTED · UAT PENDING</span></div>
+<p class="muted">CQM / SQL Server engine, host, JSON API, OAuth, backoffice, OData and MCP · Milestone 6</p></div><span class="badge">SQL-16 IMPLEMENTED · UAT PENDING</span></div>
 <p><a href="status.md">status.md</a> · <a href="backlog.md">Backlog</a> · <a href="AI_DATA_GATEWAY_HANDOFF.md">Handoff</a> · <a href="architecture.md">Architecture</a> · <a href="decisions.md">Decisions</a> · <a href="qa-status.md">QA status</a> · <a href="changelog.md">Changelog</a></p></header>
 
 <div class="grid">
-<div class="card"><h2>Last work</h2><div class="metric warn">SQL-15</div><span class="muted">Hardening, threat model, recovery, bounded load on <code>claude/inspiring-cannon-x2874p</code> (<code>8cfccdb</code>)</span></div>
-<div class="card"><h2>Tests</h2><div class="metric ok">1,020</div><span class="muted">Non-SQL tests; real SQL 23/23 (local SQL Server 2025)</span></div>
+<div class="card"><h2>Last work</h2><div class="metric warn">SQL-16</div><span class="muted">Artifacts, Docker/Compose, sample, guides on <code>claude/inspiring-cannon-x2874p</code> (<code>ce7e067</code>)</span></div>
+<div class="card"><h2>Tests</h2><div class="metric ok">1,044</div><span class="muted">Non-SQL tests; real SQL 24/24 (local SQL Server 2025); Linux artifact smoke passes</span></div>
 <div class="card"><h2>Verification</h2><div class="metric ok">LOCAL GATES</div><span class="muted">GitHub Actions manual only (D-03)</span></div>
-<div class="card"><h2>Findings</h2><div class="metric ok">No P0/P1</div><span class="muted">SQL-15 QA PASS_WITH_MINORS (two rounds); P2/P3 fixed or deferred</span></div>
+<div class="card"><h2>Findings</h2><div class="metric ok">No P0/P1</div><span class="muted">SQL-16 QA PASS_WITH_MINORS (two rounds; 2 P1 fixed after round 1); P2/P3 fixed or deferred</span></div>
 </div>
 
 <div class="split">
@@ -33,20 +33,19 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 <tr><td>3</td><td>SQL-07–08 host, JSON API</td><td class="ok">DONE (PR #10)</td></tr>
 <tr><td>4</td><td>SQL-09–11 OAuth, backoffice</td><td class="warn">DONE — UAT pending (merged, PR #11)</td></tr>
 <tr><td>5</td><td>SQL-12–14 OData, MCP, equivalence</td><td class="warn">DONE — UAT pending (merged, PR #12)</td></tr>
-<tr><td>6</td><td>SQL-15–17 hardening, packaging, release</td><td class="warn">SQL-15 DONE — UAT pending; SQL-16/17 PLANNED</td></tr>
+<tr><td>6</td><td>SQL-15–17 hardening, packaging, release</td><td class="warn">SQL-15, SQL-16 DONE — UAT pending; SQL-17 PLANNED</td></tr>
 </tbody></table></div></section>
 <section><h2>Your queue</h2><table><tbody>
-<tr><td>Milestone 6</td><td>SQL-15 DONE — QA PASS_WITH_MINORS; ADR 0028 is accepted by merging the delivery. SQL-16 and SQL-17 follow; tag and release stay your decision.</td></tr>
+<tr><td>Milestone 6</td><td>SQL-15 and SQL-16 DONE — QA PASS_WITH_MINORS; ADR 0028 is accepted by merging the delivery. SQL-17 follows; tag and release stay your decision.</td></tr>
 <tr><td>Decisions</td><td>Choose the second desktop MCP client (blocks SQL-13 acceptance only).</td></tr>
-<tr><td>UAT</td><td>Milestone 6: restore rehearsal with and without the key file, read-only and full-volume rehearsal on a real volume, second-instance refusal, a Debug-level log review with real traffic, the supply-chain script on your build host. Milestones 4 and 5: see the backlog.</td></tr>
+<tr><td>UAT</td><td>Milestone 6: build and run the Docker image and Compose sample profile, run the Windows archive, a version-to-version upgrade, restore on a real second host, read-only and full-volume rehearsal, second-instance refusal, a Debug-level log review, the supply-chain script, legal review of the third-party notices. Milestones 4 and 5: see the backlog.</td></tr>
 </tbody></table></section>
 </div>
 
 <section><h2>Open findings</h2><div class="scroll" tabindex="0" role="region" aria-label="Open findings"><table><thead><tr><th>ID</th><th>Severity</th><th>Target</th><th>Summary</th></tr></thead><tbody>
-<tr><td>S15-OPS</td><td>P3</td><td>SQL-16</td><td>Operational P3s from SQL-15 QA: audit tail, 15-minute client reclaim, proxy-shared buckets, key-file hygiene log, notices</td></tr>
-<tr><td>S15-TEST</td><td>P3</td><td>SQL-16 / UAT</td><td>Surviving mutants and test-strength gaps; read-only volume behaviour needs a real volume</td></tr>
-<tr><td>Q3-07/13</td><td>P3</td><td>SQL-16</td><td>Unknown config keys, startup UX</td></tr>
-<tr><td>Q4c-06</td><td>P3</td><td>SQL-16</td><td>Kestrel body test</td></tr>
+<tr><td>S15-OPS, S15-TEST</td><td>P3</td><td>SQL-17</td><td>Operational P3s and test-strength gaps from SQL-15 QA; key-file permission log</td></tr>
+<tr><td>S16-BODY</td><td>P2</td><td>SQL-17 / UAT</td><td>Read-time body cap not provable on TestServer; proven on real Kestrel by the artifact smoke; a real-Kestrel test is open</td></tr>
+<tr><td>S16-CFG, S16-PKG, S16-NOTICES</td><td>P3</td><td>SQL-17</td><td>Configuration typo edge cases; floating SDK image tag and cross-asset tests; notices gate and legal review</td></tr>
 <tr><td>M4/M5 remainders</td><td>P2/P3</td><td>post-v1</td><td>Re-deferred with reasons in the backlog; reopen on evidence</td></tr>
 </tbody></table></div></section>
 <footer>Owner view of <a href="status.md">status.md</a>, which is the source of truth. History: <a href="changelog.md">changelog.md</a>.</footer>

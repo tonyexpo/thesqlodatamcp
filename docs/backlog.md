@@ -94,7 +94,7 @@ identifier ever built from request text. **No host code (SQL-07+) starts before 
 | Step | Depends on | Deliverable and acceptance | Effort |
 | --- | --- | --- | --- |
 | **SQL-15** `DONE — UAT pending` | SQL-11, 14 | Threat model (§20), supply chain/secrets/errors review, bounded concurrent load, SQLite/crypto recovery, disk-full/permission/restart tests; triage TS-05/08/09/10 on evidence. Logs exclude tokens/literals/results/Markdown. | L |
-| **SQL-16** | SQL-15 | Docker/Compose and self-contained Windows/Linux artifacts, sample DB/catalog/config, install/OAuth/catalog-authoring/backup/restore/upgrade/troubleshooting guides. Accept: clean installs and upgrades from real artifacts; restore to another host. | L |
+| **SQL-16** `DONE — UAT pending` | SQL-15 | Docker/Compose and self-contained Windows/Linux artifacts, sample DB/catalog/config, install/OAuth/catalog-authoring/backup/restore/upgrade/troubleshooting guides. Accept: clean installs and upgrades from real artifacts; restore to another host. | L |
 | **SQL-17** | SQL-16 + all | RC: frozen artifact, complete suites, client/security matrix, capability docs, release notes, final adversarial review. Accept: every §29 row evidenced (table below); owner authorizes tag and release. | M |
 
 ### Handoff §29 acceptance crosswalk
@@ -176,6 +176,24 @@ SQL-15 (hardening; SQL-16/17 add their own items):
   text may appear.
 - Run `eng/verify-supply-chain.sh` on your build host (it needs nuget.org) and review any deprecated-package notes.
 
+SQL-16 (packaging; no Docker daemon and no Windows host were available to the development chat):
+
+- Docker: `cd deploy && cp .env.example .env`, fill it in, `docker compose up -d --build`; the gateway must report healthy and
+  `/health/ready` `200`. Then `docker compose --profile sample up -d --build` with the `SAMPLE_*` passwords and the sample
+  connection string from the install guide; run the guide's first-start checks. Confirm the container runs read-only and
+  non-root, and the named volume keeps state across `docker compose down` / `up`. Pin the base images by digest for the release.
+- Windows: extract the `win-x64` archive on a clean Windows Server, set the settings from the install guide, run
+  `thesqlodatamcp.cmd`, then register it with your service wrapper (`install-service-example.ps1` documents NSSM); run the
+  first-start checks and a restart.
+- Linux archive on a clean distribution (the sandbox has OpenSSL and ICU): install the unit file, `systemctl enable --now`,
+  first-start checks; read-only data directory rehearsal (see above).
+- A version-to-version upgrade: install a previous archive, create clients and a catalog revision, extract the new one over the
+  same data directory, confirm state survives (the smoke only extracts the same version twice).
+- Restore on a real second host (also with Docker volume copy as in the backup guide), with and without the key file.
+- Read the guides as a first-time operator and report every step that did not work as written.
+- Review `THIRD-PARTY-NOTICES.md` with your legal advisor, in particular the Microsoft.Identity.Client.NativeInterop licence
+  (its terms limit redistribution), and decide whether the package can ship (it arrives through Microsoft.Data.SqlClient).
+
 ## Done
 
 | Item | Outcome |
@@ -189,6 +207,7 @@ SQL-15 (hardening; SQL-16/17 add their own items):
 | QA0 2026-11-30 | Phase A′ + SQL-01c independently reviewed on `d51c117`: PASS_WITH_MINORS, no P0/P1; 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized. |
 | S0–S4 2026-12-02 | SQL-00 support-matrix ADR; SQL-01a/01b exposure filters and diagnostics; SQL-01d public guide; SQL-02a–02d snapshot binding and limits. Local gates: 412 non-SQL, 3 fixture-static, 4/4 real SQL; QA8-01/02/05 and Q1-01…06 closed. Q1 verdict PASS_WITH_MINORS. |
 | S5–S8 2026-12-02 | SQL-03 normalization/typing/capabilities; SQL-04 analytical shape and explicit joins; SQL-05 parameterized SQL compiler; SQL-06 execution, limits and compact envelope. Local gates: 433 non-SQL, 3 fixture-static, 6/6 real SQL; Q2 FAIL, Q2b FAIL, Q2c PASS_WITH_MINORS on `352f0e5`. |
+| Milestone 6 / SQL-16 2026-12-22 | Packaging: deterministic self-contained Linux/Windows archives, Dockerfile and Compose (sample profile), sample database/overlay/config under the least-privilege login, operator guides, generated third-party notices, strict configuration (Q3-07) with exit code 78 and no stack trace (Q3-13), quiet first start, 413 for undeclared-length MCP bodies (Q4c-06 on real Kestrel). Local gates on `ce7e067`: 1,044 non-SQL, 3 fixture-static, 24/24 real SQL, Linux artifact smoke with 114 checks. Docker, Windows and a version-to-version upgrade are UAT. |
 | Milestone 6 / SQL-15 2026-12-22 | Hardening: threat model and recovery tables (`docs/security.md`, ADR 0028), fail-closed key state and newer-database refusal, single-instance lock, live readiness probe, one error surface, bounded admission with deadline and byte budget on every column, schema-drift code, log floor against provider-scoped overrides, header-only bearer tokens, YAML alias refusal, OAuth/admin hardening, NuGet audit and Dependabot. Closes TS-05/10, OD-SEC-01, T2-06, T2-10, Q2c-03, QA8-04, REC-09 and the M4 AUTH-2/AUTH-R2-01/AUTH-R3-01, SanitizeName, key-file and migration-lock items. Local gates on `8cfccdb`: 1,020 non-SQL, 3 fixture-static, 23/23 real SQL; QA round 1 `9a86868` and round 2 `5395602` PASS_WITH_MINORS (no P0/P1). |
 | Milestone 5 2026-12-22 | SQL-12 OData v1 adapter (ADR 0026, `docs/odata.md`), SQL-13 MCP Streamable HTTP adapter (ADR 0027), SQL-14 cross-adapter equivalence corpus and least-privilege proof. TS-01 wiring, Q3-06 and Q4c-12 closed. Local gates on `a5afc5c`: 909 non-SQL, 3 fixture-static, 18/18 real SQL; QA round 1 `ea33f0c` CHANGES_REQUIRED (one P1), round 2 PASS_WITH_MINORS. |
 | NU1903, SQL-05 P1s, SQL-08 2026-12-21 | Transitive `Microsoft.Bcl.Cryptography` pin (10.0.16) clears the audit failure; the SQL compiler shares equal literal parameters and emits escaped `LIKE` and anchored `dateTrunc` with statement/parameter/pattern size caps; `IQueryEngine`, deny-by-default `GatewayApi` policy, atomic catalog snapshot, `GET /api/v1/catalog[/entities/{name}]`, `POST`/`QUERY /api/v1/query[/validate]`, Problem Details (ADR 0022); Q3-05 closed. Local gates: 531 non-SQL, 3 fixture-static, 11/11 real SQL; Q4 FAIL, Q4b FAIL, Q4c PASS_WITH_MINORS on `83b12f4`. |
@@ -198,15 +217,25 @@ SQL-15 (hardening; SQL-16/17 add their own items):
 
 Open deferred findings only, under the step that must handle them first: ID · severity · origin · SHA · description.
 
-- **SQL-16:** Q3-07, Q3-13 · P3 · Q3 2026-12-02 · `bace3d4` · reject unknown top-level configuration sections and
-  replace the unhandled options exception with a clean operator-facing startup error.
-- **SQL-16:** SC-07 · P3 · SQL-15 QA r1 · `9a86868` · third-party notices for the redistributed artifacts (licences of every
-  shipped package, SQLite native, SqlClient).
-- **SQL-16:** REC-10 · P3 · SQL-15 self-review · `9a86868` · log when a loose key-file permission is tightened and clean stray
-  `<db>.keys.*.tmp` files.
-- **SQL-16:** Q4c-06 · P3 · Q4c · `83b12f4` · Kestrel-socket test for undeclared-length request bodies (TestServer cannot
-  exercise the body-size feature); also covers the chunked oversize case now left to Kestrel by the exception middleware.
-- **SQL-16 (SQL-15 QA r1/r2, P3, `9a86868`/`5395602`; none blocks a required path):**
+- **SQL-17:** REC-10 (half) · P3 · SQL-15 self-review · `9a86868` · log when a loose key-file permission is tightened (stray
+  `<db>.keys.*.tmp` files are removed in SQL-16).
+- **SQL-17:** S16-BODY · P2 · SQL-16 QA r1/r2 · `66265cd`, `a9f5f6b` · the explicit read-time body cap of the MCP and JSON adapters
+  (`ReadBoundedAsync`) is not proven by a test under TestServer (mutants e and f survive; another layer answers 413 there). The
+  artifact smoke proves oversize chunked, declared and single-chunk bodies on real Kestrel; add a real-Kestrel test
+  (`WebApplicationFactory.UseKestrel()` or a child process with a token) if the owner wants it in the fast tier. Related:
+  the admin guard maps a chunked oversize form to 400 while a declared one gives 413 (R2-BODY-02).
+- **SQL-17 (SQL-16 QA, P3, `66265cd`/`a9f5f6b`):** configuration: scalar top-level typos (`Admin_BootstrapToken`) and
+  transposed names in short sections are not detected, the near-miss rule can still reject a foreign variable such as
+  `Auth__Authority` (CFG-04, CFG2-03); a bad edit of a live `appsettings*.json` can crash the process through the file watcher
+  (CFG2-01); the no-config start prints a duplicated `IncludedSchemas` message with the parameter name. Packaging: the Docker
+  build image tag `sdk:10.0` floats (PKG-05; pin by digest for the release); `smoke-artifact.sh` passes the admin token on the
+  command line and keeps no cleanup of reaped pids (PKG-R2-04); no test ties `.dockerignore` to `COPY`, the unit's
+  `ReadWritePaths` to the control-store path or `RestartPreventExitStatus` to exit code 78 (PKG-R2-07); the sample test pins the
+  schema and exclusion lists by hand (PKG-07); links from archive copies of the guides to repository-only paths (DOC-10).
+  Notices: the drift check is not wired into a gate (TPN-3), a deprecated `licenseUrl` stands for the licence of
+  System.ComponentModel.Annotations (TPN-4), MIT/BSD texts and the SNI redistribution terms are not reproduced (TPN-R2-02,
+  owner legal review), the NuGet cache location now follows `NUGET_PACKAGES` but the generator needs a restore (TPN-R2-03).
+- **SQL-17 (SQL-15 QA r1/r2, P3, `9a86868`/`5395602`; re-deferred by SQL-16, none blocks a required path):**
   - Operations: the failed-login audit row stands for a burst while the attempts after its last row are only in the log
     (LOG-R1-05, OAH-03); unapproved clients are reclaimed 15–30 minutes after registration, which can end a slow consent
     (OAH-02); rate limits and audit `remote` use the connection address behind an untrusted proxy (AUTH-1, OAH-05); the orphan
