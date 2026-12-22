@@ -1,0 +1,77 @@
+# OData v1 capability matrix
+
+The gateway is a **read-only** data service; it does not claim complete OData. This page is the published capability
+matrix for the v1 profile ([ADR 0026](decisions/0026-odata-read-only-profile.md)). Anything marked *no* answers an explicit
+error (501 with a stable `code`, or 405 for writes), never a partial or silently different result.
+
+Enable it with `Features:OData=true`; every route requires an OAuth access token (resource `…/odata`).
+
+## Service surface
+
+| Capability | v1 | Notes |
+| --- | --- | --- |
+| Service document `/odata` | yes | JSON, lists entity sets |
+| `$metadata` | yes | CSDL 4.0 XML, one entity type per set, keys declared |
+| Entity sets for tables | yes | name `schema_Object` (sanitized) or the overlay `odata.entitySetName` |
+| Entity sets for views | keyed only | a view needs an overlay `odata.key`; keyless views are MCP/JSON only |
+| Hidden / disabled entities | absent | 404, indistinguishable from a missing set |
+| Collection `GET Set` | yes | server-driven paging, deterministic key order |
+| Entity by key `Set(1)`, `Set(A=1,B='x')` | yes | parentheses syntax; slash-key syntax no |
+| `Set/$count` | yes | plain text, honours `$filter` |
+| Property value, `$value`, `$ref`, `$entity`, `$batch` | no | 501 |
+| Navigation properties, `$expand` | no | v2; 501 |
+| Writes (`POST`, `PUT`, `PATCH`, `DELETE`) | never | 405 `Allow: GET` |
+| Actions, functions, singletons, enums, spatial | no | |
+
+## Query options
+
+| Option | v1 | Notes |
+| --- | --- | --- |
+| `$select` | yes | structural properties and `*` |
+| `$filter` | yes | see below |
+| `$orderby` | yes | any supported expression; the key is appended as tie-breaker |
+| `$top`, `$skip` | yes | bounded by `Query:MaxRows` (offset + limit) |
+| `$count=true` | yes | `@odata.count`, a separate controlled count query |
+| `$format=json` | yes | other formats 406 |
+| `$skiptoken` | no | links use `$skip`; 501 |
+| `$search`, `$apply`, `$compute`, `$levels`, `$id`, `$deltatoken` | no | v3 candidates; 501 |
+| Parameter aliases `@p` | yes | resolved by the parser |
+
+## `$filter`
+
+| Group | Supported |
+| --- | --- |
+| Comparison | `eq ne gt ge lt le`, `x eq null`, `x ne null`, `in (…)` |
+| Logical | `and or not` |
+| Arithmetic | `add sub mul div mod`, unary `-` |
+| String | `contains startswith endswith length tolower toupper trim concat substring` |
+| Date | `year month day` |
+| Number | `round floor ceiling` |
+| Not supported | `has`, `indexof`, `hour/minute/second`, `now`, `date`, `time`, `cast`, `isof`, `any/all`, lambda, geo, `matchesPattern` — 501 `odata.unsupportedFilter` |
+
+String matching (`contains`, `startswith`, `endswith`) follows the source column's collation and matches `%`, `_` and `[`
+literally. Operand types follow the CQM type rules, not OData promotion (a `Date` column is not comparable to a
+`DateTimeOffset` literal).
+
+## Types
+
+See the mapping table in the ADR. A zone-less SQL timestamp (`datetime`, `datetime2`, `smalldatetime`) is published as
+`Edm.DateTimeOffset` in UTC (`Z`). `xml`, `sql_variant`, `hierarchyid` and other `unknown` columns are omitted.
+
+## Limits
+
+| Limit | Default | Setting |
+| --- | --- | --- |
+| Server page size | 1,000 rows | `OData:PageSize` |
+| Rows reachable by paging (offset + limit) | 10,000 | `Query:MaxRows` |
+| Request target | 8,192 bytes | fixed |
+| Result bytes per request | 10 MiB | `Query:MaxResultBytes` |
+
+Paging beyond the row budget answers 400 `cqm.limitExceeded`; raise `Query:MaxRows` for larger tables.
+
+## Interoperability evidence
+
+| Client | State |
+| --- | --- |
+| Microsoft OData library reader (`ODataMessageReader`, `CsdlReader`) | automated: metadata, collection, entity, error, service document |
+| Power BI / Excel | owner UAT item (Milestone 5) |

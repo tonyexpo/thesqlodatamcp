@@ -8,6 +8,7 @@ using TheSqlODataMcp.Persistence.CatalogStore;
 using Microsoft.AspNetCore.Authentication;
 using TheSqlODataMcp.Core.Cqm;
 using TheSqlODataMcp.Protocols.JsonApi;
+using TheSqlODataMcp.Protocols.OData;
 using TheSqlODataMcp.SqlServer;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using TheSqlODataMcp.Persistence.Security;
@@ -149,6 +150,17 @@ public static class GatewayApiEndpoints
                 QueryLimits = settings.QueryLimits,
                 EnableQueryMethod = settings.Features.HttpQueryMethod,
                 AuthorizationPolicy = GatewayAccess.ApiPolicy,
+            });
+        }
+
+        if (settings.Features.OData)
+        {
+            endpoints.MapOData(new ODataOptions
+            {
+                PageSize = settings.ODataPageSize,
+                QueryLimits = settings.QueryLimits,
+                AuthorizationPolicy = GatewayAccess.ApiPolicy,
+                PublicBaseUrl = settings.PublicBaseUrl,
             });
         }
 

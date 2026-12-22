@@ -663,12 +663,16 @@ public sealed class JsonApiTests
             bool jsonApi = true,
             bool queryMethod = true,
             bool hideSecrets = false,
-            Action<Dictionary<string, string?>>? configure = null)
+            Action<Dictionary<string, string?>>? configure = null,
+            TechnicalCatalog? catalogOverride = null,
+            string? overlayText = null)
         {
             var directory = new TemporaryDirectory();
             var engine = new ScriptedQueryEngine();
-            var catalog = hideSecrets ? TestCatalogWithHidden.Create() : TestCatalog.Create();
-            var overlay = hideSecrets ? directory.WriteFile("catalog.md", TestCatalogWithHidden.HideSecretsOverlay) : null;
+            var catalog = catalogOverride ?? (hideSecrets ? TestCatalogWithHidden.Create() : TestCatalog.Create());
+            var overlay = overlayText is not null
+                ? directory.WriteFile("catalog.md", overlayText)
+                : hideSecrets ? directory.WriteFile("catalog.md", TestCatalogWithHidden.HideSecretsOverlay) : null;
             var host = GatewayTestHost.Create(
                 directory.DatabasePath,
                 new FakeCatalogSource(catalog),

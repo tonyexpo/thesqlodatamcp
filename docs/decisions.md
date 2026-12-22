@@ -41,6 +41,7 @@ supersedes the old one and a new row here. The product baseline remains [the han
 | [ADR 0023](decisions/0023-control-store-security-state.md) | 2026-12-21 | Security state in the control store: master key/key file, signing keys, Data Protection, approval tokens, audit, REL-NAME | Accepted for implementation (SQL-09); owner confirms by merge |
 | [ADR 0024](decisions/0024-standalone-oauth.md) | 2026-12-21 | Standalone OAuth: approval-token authorization, public-client DCR, reference tokens, resource metadata, revocation | Accepted for implementation (SQL-10); owner confirms by merge |
 | [ADR 0025](decisions/0025-protected-backoffice.md) | 2026-12-21 | Protected backoffice: separate admin session, audited operations, catalog recovery/retention, permanent source-failure classification | Accepted for implementation (SQL-11); owner confirms by merge |
+| [ADR 0026](decisions/0026-odata-read-only-profile.md) | 2026-12-22 | OData v1 read-only profile: library use without a query bypass, entity-set/property naming, type mapping, paging and explicit unsupported features | Accepted for implementation (SQL-12); owner confirms by merge |
 
 ## Pending owner decisions
 

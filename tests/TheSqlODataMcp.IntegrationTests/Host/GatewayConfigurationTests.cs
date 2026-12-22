@@ -47,6 +47,32 @@ public sealed class GatewayConfigurationTests
             failure => failure.Contains("DataSource:IncludedSchemas", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-5")]
+    [InlineData("5000")]
+    [InlineData("10000")]
+    public void ODataPageSizeOutsideTheQueryBudgetFailsValidation(string pageSize)
+    {
+        var options = new GatewayOptions
+        {
+            DataSource = new DataSourceSection
+            {
+                ConnectionString = "Server=unused;Database=unused;User Id=user;Password=secret",
+                IncludedSchemas = ["dbo"],
+            },
+            ControlStore = new ControlStoreSection { ConnectionString = "Data Source=unused.db" },
+            OData = new ODataSection { PageSize = int.Parse(pageSize, System.Globalization.CultureInfo.InvariantCulture) },
+        };
+
+        var result = new GatewayOptionsValidator(AppContext.BaseDirectory).Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(
+            result.Failures ?? [],
+            failure => failure.Contains("OData:PageSize", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task UnknownConfigurationKeyFailsStartup()
     {
