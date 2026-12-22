@@ -54,8 +54,8 @@ internal static partial class GatewayLog
     [LoggerMessage(EventId = 1016, Level = LogLevel.Warning, Message = "The security store is unavailable ({ExceptionType}); OAuth and the backoffice stay unavailable and initialization retries in {Seconds} seconds.")]
     public static partial void SecurityStoreUnavailable(ILogger logger, string exceptionType, int seconds);
 
-    [LoggerMessage(EventId = 1032, Level = LogLevel.Error, Message = "An unhandled error ended a request ({ExceptionType}); control store failure: {StoreFailure}.")]
-    public static partial void UnhandledRequestFailure(ILogger logger, string exceptionType, bool storeFailure);
+    [LoggerMessage(EventId = 1032, Level = LogLevel.Error, Message = "An unhandled error ended a request ({ExceptionType}); control store failure: {StoreFailure}; trace {TraceId}.")]
+    public static partial void UnhandledRequestFailure(ILogger logger, string exceptionType, bool storeFailure, string traceId);
 
     [LoggerMessage(EventId = 1030, Level = LogLevel.Error, Message = "The control store cannot start: {Reason}. Fix the deployment (see the operations guide); initialization retries in {Seconds} seconds.")]
     public static partial void SecurityStoreBlocked(ILogger logger, string reason, int seconds);

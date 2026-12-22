@@ -48,4 +48,30 @@ public sealed class SqlServerSourceErrorsTests
         Assert.Equal((CatalogSourceUnavailableException.PermissionDeniedCode, true), SqlServerSourceErrors.Classify([4060, 229]));
         Assert.Throws<ArgumentNullException>(() => SqlServerSourceErrors.Classify(null!));
     }
+
+    [Theory]
+    [InlineData(206)]
+    [InlineData(207)]
+    [InlineData(208)]
+    [InlineData(4104)]
+    [InlineData(4121)]
+    public void MissingObjectsAndColumnsAreSchemaDrift(int number)
+    {
+        Assert.True(SqlServerQueryExecutor.IsSchemaDrift(number));
+    }
+
+    [Theory]
+    [InlineData(245)] // conversion failed: depends on the data
+    [InlineData(248)] // integer overflow in a conversion
+    [InlineData(515)] // NULL into a non-null column
+    [InlineData(8114)] // error converting a data type
+    [InlineData(8115)] // arithmetic overflow
+    [InlineData(8134)] // divide by zero
+    [InlineData(8152)] // string truncation
+    [InlineData(-2)] // timeout
+    [InlineData(18456)] // login failed
+    public void ValueDrivenAndOtherErrorsAreNeverSchemaDrift(int number)
+    {
+        Assert.False(SqlServerQueryExecutor.IsSchemaDrift(number));
+    }
 }

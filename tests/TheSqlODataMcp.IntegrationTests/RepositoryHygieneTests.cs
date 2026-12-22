@@ -10,7 +10,7 @@ public sealed partial class RepositoryHygieneTests
     // Sandbox and test credentials are written in tests with these exact, obviously fake shapes only.
     private static readonly string[] AdapterFeatures = ["Mcp", "OData", "JsonApi", "HttpQueryMethod"];
 
-    private static readonly string[] IgnoredEntries = ["*.db", "*.keys", "*.sqlite", "*.pem", "*.pfx", "appsettings.Production.json", ".env"];
+    private static readonly string[] IgnoredEntries = ["*.db", "*.keys", "*.db.lock", "*.db-wal", "*.sqlite", "*.pem", "*.pfx", "appsettings.Production.json", ".env"];
 
     private static readonly string[] AllowedPathPrefixes = ["tests/", "spikes/", "docs/"];
 

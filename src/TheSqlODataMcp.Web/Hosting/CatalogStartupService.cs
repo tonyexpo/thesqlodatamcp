@@ -59,16 +59,34 @@ public sealed class CatalogStartupService : BackgroundService
         LogTrustConfiguration();
         readiness.ReportStarting();
 
-        try
+        // Never migrate or activate under another process that owns the control store. A refused or unusable lock is retried
+        // like every other control-store failure: the other instance may exit, an operator may fix the directory.
+        while (!stoppingToken.IsCancellationRequested)
         {
-            // Never migrate or activate under another process that owns the control store.
-            instanceLock.Acquire(settings.ControlStoreFilePath);
-        }
-        catch (ControlStoreInUseException)
-        {
-            readiness.ReportNotReady(GatewayReadinessReasons.ControlStoreInUse);
-            GatewayLog.StartupStopped(logger);
-            return;
+            try
+            {
+                instanceLock.Acquire(settings.ControlStoreFilePath);
+                break;
+            }
+            catch (ControlStoreInUseException)
+            {
+                readiness.ReportNotReady(GatewayReadinessReasons.ControlStoreInUse);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                readiness.ReportNotReady(GatewayReadinessReasons.ControlStoreUnavailable);
+                GatewayLog.ControlStoreUnavailable(logger, exception.GetType().Name, settings.BootstrapRetrySeconds);
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(settings.BootstrapRetrySeconds), stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                GatewayLog.StartupStopped(logger);
+                return;
+            }
         }
 
         var rejections = 0;

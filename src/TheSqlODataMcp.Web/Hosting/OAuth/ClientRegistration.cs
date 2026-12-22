@@ -61,6 +61,19 @@ public sealed class ClientRegistrationService(
 
     public async Task<ClientRegistrationResult> RegisterAsync(JsonElement body, CancellationToken cancellationToken)
     {
+        try
+        {
+            return await RegisterCoreAsync(body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // JsonElement.GetString throws on an escaped lone surrogate (\ud800) that parsing accepted: caller input, not a fault.
+            return Invalid("invalid_client_metadata", "The registration request contains text that is not valid Unicode.");
+        }
+    }
+
+    private async Task<ClientRegistrationResult> RegisterCoreAsync(JsonElement body, CancellationToken cancellationToken)
+    {
         if (body.ValueKind != JsonValueKind.Object)
         {
             return Invalid("invalid_client_metadata", "The registration request must be a JSON object.");

@@ -204,6 +204,9 @@ public sealed partial class AdminBackofficeTests
 
         Assert.Equal(1, (await admin.AuditActionsAsync()).Count(static action => action == "admin-login/failed"));
 
+        // The guessed secrets never reach the log.
+        Assert.DoesNotContain(admin.Fixture.Host.Logs.Everything, static line => line.Contains("guess-", StringComparison.Ordinal));
+
         // Every attempt is logged, even those the audit row does not stand alone for.
         Assert.Equal(3, admin.Fixture.Host.Logs.Messages.Count(static message => message.StartsWith("A backoffice sign-in failed", StringComparison.Ordinal)));
 

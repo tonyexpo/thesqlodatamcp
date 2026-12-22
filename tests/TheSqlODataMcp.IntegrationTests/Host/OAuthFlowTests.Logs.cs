@@ -23,6 +23,7 @@ public sealed partial class OAuthFlowTests
             settings["Features:JsonApi"] = "true";
             settings["Logging:LogLevel:Default"] = "Trace";
             settings["Logging:LogLevel:Microsoft"] = "Trace";
+            settings["Logging:LogLevel:Microsoft.AspNetCore"] = "Trace";
             settings["Logging:LogLevel:OpenIddict"] = "Trace";
             settings["Logging:LogLevel:ModelContextProtocol"] = "Trace";
         });

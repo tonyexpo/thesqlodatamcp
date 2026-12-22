@@ -153,6 +153,21 @@ public sealed partial class OAuthFlowTests
         Assert.Equal(HttpStatusCode.Created, afterIdle.StatusCode);
     }
 
+    [Theory]
+    [InlineData("""{"client_name":"\ud800","redirect_uris":["https://x.example/cb"]}""")]
+    [InlineData("""{"redirect_uris":["https://x.example/\udfff"]}""")]
+    [InlineData("""{"redirect_uris":["https://x.example/cb"],"scope":"\ud83d"}""")]
+    [InlineData("""{"redirect_uris":["https://x.example/cb"],"grant_types":["\ude00"]}""")]
+    public async Task EscapedLoneSurrogatesInRegistrationMetadataAreA400NotA500(string body)
+    {
+        await using var fixture = await OAuthFixture.StartAsync();
+
+        using var response = await fixture.PostJsonAsync("/connect/register", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("invalid_client_metadata", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ARegistrationBurstNeverExceedsTheConfiguredLimit()
     {

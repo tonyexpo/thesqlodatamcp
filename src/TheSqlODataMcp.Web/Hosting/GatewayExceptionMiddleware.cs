@@ -44,7 +44,7 @@ public static class GatewayExceptionMiddleware
                 && !context.Response.HasStarted)
             {
                 var storeFailure = CatalogStartupRunner.IsControlStoreFailure(exception);
-                GatewayLog.UnhandledRequestFailure(context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("TheSqlODataMcp.Web.Hosting.Errors"), exception.GetType().Name, storeFailure);
+                GatewayLog.UnhandledRequestFailure(context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("TheSqlODataMcp.Web.Hosting.Errors"), exception.GetType().Name, storeFailure, context.TraceIdentifier);
 
                 context.Response.Clear();
                 context.Response.Headers.CacheControl = "no-store";

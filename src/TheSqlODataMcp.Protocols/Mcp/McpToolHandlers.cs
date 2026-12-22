@@ -564,7 +564,8 @@ internal static class McpToolHandlers
     private static CallToolResult Rejected(IReadOnlyList<CqmValidationError> errors)
     {
         var first = errors[0];
-        var retryable = JsonApiProblems.StatusFor(first.Code) is 503 or 504;
+        // Schema drift needs an administrator to refresh the catalog: retrying the same call cannot help.
+        var retryable = JsonApiProblems.StatusFor(first.Code) is 503 or 504 && first.Code != "execution.sourceSchemaChanged";
         return Error(first.Code, JsonApiProblems.Sanitize(first), retryable, errors);
     }
 

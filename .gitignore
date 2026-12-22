@@ -26,6 +26,10 @@ packages/
 *.db
 *.db-shm
 *.db-wal
+*.db.lock
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite.lock
 *.keys
 
 # Local configuration and secret overrides

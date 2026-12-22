@@ -129,7 +129,7 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
         {
             return QueryExecutionResult.Failure("execution.sourceUnavailable", "The reporting source is unavailable.");
         }
-        catch (SqlException ex) when (ex.Number is 206 or 207 or 208 or 4104 or 4121)
+        catch (SqlException ex) when (IsSchemaDrift(ex.Number))
         {
             // The source no longer matches the catalog the query was planned against (renamed or dropped object or column).
             // Value-driven errors (conversion, overflow, divide by zero) are not drift and stay execution.failed.
@@ -186,6 +186,12 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
             return new Prepared(null, null, queryClass, [new CqmValidationError(ex.Code, "$", ex.Message)]);
         }
     }
+
+    /// <summary>
+    /// SQL Server errors that mean a referenced object or column no longer exists (invalid column name, ambiguous column,
+    /// invalid object name, multi-part identifier could not be bound). Value-driven errors are never drift.
+    /// </summary>
+    internal static bool IsSchemaDrift(int number) => number is 206 or 207 or 208 or 4104 or 4121;
 
     private sealed record Prepared(CqmPlan? Plan, CompiledQuery? Compiled, QueryClass? Class, IReadOnlyList<CqmValidationError> Errors);
 

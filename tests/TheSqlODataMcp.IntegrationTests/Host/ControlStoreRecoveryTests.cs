@@ -153,6 +153,46 @@ public sealed class ControlStoreRecoveryTests
     }
 
     [Fact]
+    public async Task ARefusedSecondInstanceBecomesReadyOnceTheFirstOneReleasesTheStore()
+    {
+        using var directory = new TemporaryDirectory();
+        var first = NewHost(directory.DatabasePath);
+        await WaitForControlStoreAsync(first);
+
+        await using var second = NewHost(directory.DatabasePath);
+        using var client = second.CreateClient();
+        await WaitForReasonAsync(client, "control-store-in-use");
+
+        // The first instance exits (rolling restart): the second must start serving without a restart of its own.
+        await first.DisposeAsync();
+        await WaitForReadyAsync(client);
+        Assert.True(second.Services.GetRequiredService<GatewayControlStoreState>().IsReady);
+    }
+
+    [Fact]
+    public async Task AWriterHoldingTheStoreBusyDoesNotMakeTheProbeReportAnOutage()
+    {
+        using var directory = new TemporaryDirectory();
+        await using var host = NewHost(directory.DatabasePath);
+        await WaitForControlStoreAsync(host);
+        using var client = host.CreateClient();
+        await WaitForReadyAsync(client);
+
+        using var health = new ControlStoreHealth(host.Services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        Assert.True(await health.IsHealthyAsync(CancellationToken.None));
+
+        // Another writer holds the write lock for the whole probe: busy is alive, not broken.
+        await using var writer = new SqliteConnection($"Data Source={directory.DatabasePath};Pooling=False");
+        await writer.OpenAsync();
+        await using var begin = writer.CreateCommand();
+        begin.CommandText = "BEGIN IMMEDIATE";
+        await begin.ExecuteNonQueryAsync();
+
+        using var busy = new ControlStoreHealth(host.Services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        Assert.True(await busy.IsHealthyAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task ReadinessFlipsWhenTheControlStoreIsReplacedByAnEmptyFileWhileRunning()
     {
         using var directory = new TemporaryDirectory();
