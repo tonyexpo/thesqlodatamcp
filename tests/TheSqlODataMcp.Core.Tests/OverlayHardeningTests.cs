@@ -31,8 +31,9 @@ public sealed class OverlayHardeningTests
     {
         var result = SemanticOverlayImporter.ImportYamlAndMarkdown("catalogVersion: \"1.0\"\n" + body, string.Empty, EmptyCatalog());
 
+        // Refused as a YAML syntax failure by the alias guard itself, not by an incidental schema error further down.
         Assert.False(result.Succeeded);
-        Assert.NotEmpty(result.Errors);
+        Assert.Contains(result.Errors, static error => error.Code == SemanticOverlayValidationErrorCodes.YamlSyntaxInvalid);
     }
 
     [Theory]

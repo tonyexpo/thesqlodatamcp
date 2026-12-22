@@ -48,6 +48,7 @@ public sealed class ControlStoreInitializer(
                 }
                 else
                 {
+                    state.ClearFailure();
                     GatewayLog.SecurityStoreUnavailable(logger, exception.GetType().Name, settings.BootstrapRetrySeconds);
                 }
             }

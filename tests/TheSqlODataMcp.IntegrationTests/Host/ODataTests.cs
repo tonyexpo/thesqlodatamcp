@@ -249,6 +249,28 @@ public sealed class ODataTests
         Assert.Equal(HttpStatusCode.BadRequest, wrongKey.StatusCode);
     }
 
+    [Theory]
+    [InlineData("sales_Customers", "CreatedAt gt 2024-01-01T02:00:00+02:00", "2024-01-01T00:00:00", CanonicalScalarType.DateTime)]
+    [InlineData("sales_Customers", "CreatedAt gt 2024-01-01T00:30:00-05:00", "2024-01-01T05:30:00", CanonicalScalarType.DateTime)]
+    [InlineData("sales_Customers", "CreatedAt gt 2024-01-01T00:00:00Z", "2024-01-01T00:00:00", CanonicalScalarType.DateTime)]
+    [InlineData("sales_OrderLines", "ShippedAt ge 2024-01-01T00:30:00+02:00", "2024-01-01T00:30:00+02:00", CanonicalScalarType.DateTimeOffset)]
+    [InlineData("sales_OrderLines", "ShippedAt ge 2024-01-01T00:00:00Z", "2024-01-01T00:00:00+00:00", CanonicalScalarType.DateTimeOffset)]
+    public async Task TemporalFilterLiteralsAreConvertedToUtcForDateTimeAndKeepTheirOffsetForDateTimeOffset(string set, string filter, string expected, CanonicalScalarType type)
+    {
+        // T2-06: the value reaching the compiler is pinned, whatever time zone the host runs in.
+        await using var fixture = await ODataFixture.StartAsync();
+        fixture.Respond(1);
+
+        using var response = await fixture.Client.GetAsync($"/odata/{set}?$filter={Uri.EscapeDataString(filter)}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var comparison = Assert.IsType<CqmOperatorExpression>(Assert.Single(fixture.Captured).Where);
+        var literal = Assert.IsType<CqmLiteralExpression>(comparison.Arguments[1]);
+        Assert.Equal(expected, literal.Value.GetString());
+        Assert.Equal(type, literal.Type);
+        fixture.AssertCompilable();
+    }
+
     [Fact]
     public async Task TheCountPathReturnsPlainTextAndHonoursFilter()
     {
@@ -697,7 +719,12 @@ public sealed class ODataTests
             new PhysicalObjectIdentity("sales", "Audit"),
             CatalogObjectKind.Table,
             [Field("AuditId", 0, CanonicalScalarType.Int32, false)],
-            [new CatalogKey("PK_Audit", ["AuditId"], isPrimary: true)]);
+            [new CatalogKey("PK_Audit", ["AuditId"], isPrimary: true)],
+            relationships:
+            [
+                new CatalogRelationship("FK_Audit_Customers", new PhysicalObjectIdentity("sales", "Customers"), [new RelationshipFieldPair("AuditId", "CustomerId")], "Which customer an audit row concerns."),
+                new CatalogRelationship("FK_Audit_Secrets", new PhysicalObjectIdentity("sales", "Secrets"), [new RelationshipFieldPair("AuditId", "SecretId")]),
+            ]);
         var secrets = new TechnicalEntity(
             new PhysicalObjectIdentity("sales", "Secrets"),
             CatalogObjectKind.Table,

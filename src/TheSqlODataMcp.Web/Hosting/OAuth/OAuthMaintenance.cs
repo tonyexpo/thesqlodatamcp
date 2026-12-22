@@ -5,7 +5,7 @@ namespace TheSqlODataMcp.Web.Hosting.OAuth;
 
 /// <summary>
 /// Keeps the OAuth tables bounded: expired and revoked tokens and authorizations older than a week are removed, and
-/// dynamically registered clients that never completed an authorization are dropped after an hour, so abandoned
+/// dynamically registered clients that nobody approved are dropped after 15 minutes (<see cref="ClientRegistrationService.UnusedClientAge"/>), so abandoned
 /// registrations cannot exhaust <c>OAuth:DynamicRegistrationLimit</c>.
 /// </summary>
 public sealed class OAuthMaintenanceService(

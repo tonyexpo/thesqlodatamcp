@@ -59,4 +59,7 @@ public sealed class GatewayControlStoreState
     }
 
     public void MarkFailed(string reason) => failureReason = reason;
+
+    /// <summary>A later attempt failed for a transient reason: an earlier blocking reason no longer describes the state.</summary>
+    public void ClearFailure() => failureReason = null;
 }

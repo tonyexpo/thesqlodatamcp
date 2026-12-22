@@ -38,8 +38,7 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
 {
     private readonly string connectionString;
     private readonly SqlServerExecutionOptions options;
-    private readonly SemaphoreSlim permits;
-    private int waiting;
+    private readonly QueryAdmission admission;
 
     public SqlServerQueryExecutor(string connectionString, SqlServerExecutionOptions options)
     {
@@ -52,14 +51,14 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
 
         this.connectionString = connectionString;
         this.options = options;
-        permits = new SemaphoreSlim(options.MaxConcurrentQueries, options.MaxConcurrentQueries);
+        admission = new QueryAdmission(options.MaxConcurrentQueries, options.MaxQueuedQueries, TimeSpan.FromSeconds(options.AdmissionWaitSeconds));
     }
 
-    public void Dispose() => permits.Dispose();
+    public void Dispose() => admission.Dispose();
 
     public ValueTask DisposeAsync()
     {
-        permits.Dispose();
+        admission.Dispose();
         return ValueTask.CompletedTask;
     }
 
@@ -82,37 +81,12 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
         var compiled = prepared.Compiled!;
         var queryClass = prepared.Class!.Value;
 
-        bool admitted;
-        if (!permits.Wait(0, CancellationToken.None))
+        switch (await admission.AcquireAsync(cancellationToken).ConfigureAwait(false))
         {
-            // No free permit: queue only up to the bound, so a burst is shed instead of parked.
-            if (Interlocked.Increment(ref waiting) > options.MaxQueuedQueries)
-            {
-                Interlocked.Decrement(ref waiting);
+            case AdmissionOutcome.Busy:
                 return QueryExecutionResult.Failure("execution.busy", "The gateway is at its concurrent query limit; retry shortly.");
-            }
-
-            try
-            {
-                admitted = await permits.WaitAsync(TimeSpan.FromSeconds(options.AdmissionWaitSeconds), cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
+            case AdmissionOutcome.Cancelled:
                 return QueryExecutionResult.Failure("execution.cancelled", "The query was cancelled.");
-            }
-            finally
-            {
-                Interlocked.Decrement(ref waiting);
-            }
-        }
-        else
-        {
-            admitted = true;
-        }
-
-        if (!admitted)
-        {
-            return QueryExecutionResult.Failure("execution.busy", "The gateway is at its concurrent query limit; retry shortly.");
         }
 
         try
@@ -128,6 +102,11 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
             {
                 return QueryExecutionResult.Failure("execution.timeout", "The query timed out.");
             }
+            catch (SqlException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+            {
+                // The overall deadline cancelled an in-flight command and SqlClient reported it as a SqlException.
+                return QueryExecutionResult.Failure("execution.timeout", "The query timed out.");
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -137,6 +116,11 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
         {
             return QueryExecutionResult.Failure("execution.timeout", "The query timed out.");
         }
+        catch (SqlException) when (cancellationToken.IsCancellationRequested)
+        {
+            // SqlClient may surface a cancelled in-flight command as "Operation cancelled by user" instead of OperationCanceledException.
+            return QueryExecutionResult.Failure("execution.cancelled", "The query was cancelled.");
+        }
         catch (SourceUnavailableException)
         {
             return QueryExecutionResult.Failure("execution.sourceUnavailable", "The reporting source is unavailable.");
@@ -145,9 +129,10 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
         {
             return QueryExecutionResult.Failure("execution.sourceUnavailable", "The reporting source is unavailable.");
         }
-        catch (SqlException ex) when (ex.Number is 206 or 207 or 208 or 245 or 248 or 4104 or 4121 or 8114 or 8115 or 8152 or 515)
+        catch (SqlException ex) when (ex.Number is 206 or 207 or 208 or 4104 or 4121)
         {
-            // The source no longer matches the catalog the query was planned against (renamed or dropped object, changed type).
+            // The source no longer matches the catalog the query was planned against (renamed or dropped object or column).
+            // Value-driven errors (conversion, overflow, divide by zero) are not drift and stay execution.failed.
             return QueryExecutionResult.Failure("execution.sourceSchemaChanged", "The reporting source no longer matches the active catalog; an administrator must refresh it.");
         }
         catch (SqlException)
@@ -160,7 +145,7 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
         }
         finally
         {
-            permits.Release();
+            admission.Release();
         }
     }
 
@@ -257,15 +242,13 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
                 var overBudget = false;
                 for (var index = 0; index < plan.Columns.Count; index++)
                 {
+                    var scalar = plan.Columns[index].Type.Scalar;
                     if (await reader.IsDBNullAsync(index, cancellationToken).ConfigureAwait(false))
                     {
                         row[index] = null;
                         bytes += 4;
-                        continue;
                     }
-
-                    var scalar = plan.Columns[index].Type.Scalar;
-                    if (scalar is CanonicalScalarType.String or CanonicalScalarType.Json)
+                    else if (scalar is CanonicalScalarType.String or CanonicalScalarType.Json)
                     {
                         var read = ReadBoundedString(reader, index, options.MaxResultBytes - bytes, out overBudget);
                         row[index] = read;
@@ -284,8 +267,10 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
                         bytes += EstimateBytes(value);
                     }
 
-                    if (overBudget)
+                    // Every column counts against the budget, not only strings and binaries: a wide numeric result is bounded too.
+                    if (overBudget || bytes > options.MaxResultBytes)
                     {
+                        overBudget = true;
                         truncated = true;
                         break;
                     }
@@ -421,6 +406,7 @@ public sealed class SqlServerQueryExecutor : IQueryEngine, IDisposable, IAsyncDi
         byte[] bytes => 8 + bytes.Length,
         _ => 16,
     };
+
     private sealed class SourceUnavailableException(Exception inner) : Exception("The reporting source is unavailable.", inner)
     {
     }

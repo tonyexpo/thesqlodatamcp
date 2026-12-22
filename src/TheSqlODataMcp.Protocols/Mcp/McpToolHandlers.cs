@@ -648,7 +648,17 @@ internal static class McpToolHandlers
         {
             for (var index = 0; index < source.Length; index++)
             {
-                span[index] = char.IsControl(source[index]) ? ' ' : source[index];
+                var current = source[index];
+                if (char.IsHighSurrogate(current) && index + 1 < source.Length && char.IsLowSurrogate(source[index + 1]))
+                {
+                    // A whole pair stays; a pair cut by the bound, or any lone surrogate, would make the JSON writer throw.
+                    span[index] = current;
+                    span[index + 1] = source[index + 1];
+                    index++;
+                    continue;
+                }
+
+                span[index] = char.IsControl(current) ? ' ' : char.IsSurrogate(current) ? '\uFFFD' : current;
             }
         });
     }

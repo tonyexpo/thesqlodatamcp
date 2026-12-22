@@ -84,6 +84,9 @@ internal static partial class GatewayLog
     [LoggerMessage(EventId = 1023, Level = LogLevel.Information, Message = "Backoffice action {Action} finished with outcome {Outcome}.")]
     public static partial void AdminAction(ILogger logger, string action, string outcome);
 
+    [LoggerMessage(EventId = 1033, Level = LogLevel.Warning, Message = "A backoffice sign-in failed from {Remote}.")]
+    public static partial void AdminLoginFailed(ILogger logger, string remote);
+
     [LoggerMessage(EventId = 1024, Level = LogLevel.Warning, Message = "The audit event for backoffice action {Action} could not be stored because the control store is busy.")]
     public static partial void AdminAuditFailed(ILogger logger, string action);
 

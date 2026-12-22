@@ -6,6 +6,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using TheSqlODataMcp.Web.Hosting;
 using TheSqlODataMcp.Web.Hosting.Security;
 using Xunit;
 
@@ -49,6 +50,35 @@ public sealed class ControlStoreRecoveryTests
     }
 
     [Fact]
+    public async Task AWellFormedButWrongKeyFileIsRefusedAndTheRightOneIsPickedUpLater()
+    {
+        using var source = new TemporaryDirectory();
+        using var stranger = new TemporaryDirectory();
+        using var restored = new TemporaryDirectory();
+        await using (var first = NewHost(source.DatabasePath))
+        {
+            await WaitForControlStoreAsync(first);
+        }
+
+        await using (var other = NewHost(stranger.DatabasePath))
+        {
+            await WaitForControlStoreAsync(other);
+        }
+
+        // A key file that parses but belongs to another installation: material is resolved, then proven wrong by the keys.
+        File.Copy(source.DatabasePath, restored.DatabasePath);
+        File.Copy(stranger.DatabasePath + ".keys", restored.DatabasePath + ".keys");
+        await using var host = NewHost(restored.DatabasePath);
+        using var client = host.CreateClient();
+        await WaitForReasonAsync(client, "security-key-mismatch");
+
+        // The unproven material must not be kept: the right file, restored later, is read again without a restart.
+        File.Copy(source.DatabasePath + ".keys", restored.DatabasePath + ".keys", overwrite: true);
+        await WaitForControlStoreAsync(host);
+        Assert.Null(host.Services.GetRequiredService<GatewayControlStoreState>().FailureReason);
+    }
+
+    [Fact]
     public async Task ADatabaseFromANewerGatewayIsRefusedAndLeftUntouched()
     {
         using var directory = new TemporaryDirectory();
@@ -84,7 +114,7 @@ public sealed class ControlStoreRecoveryTests
 
         await using var host = NewHost(directory.DatabasePath);
         using var client = host.CreateClient();
-        await Task.Delay(TimeSpan.FromSeconds(3));
+        await WaitForLogAsync(host, "The security store is unavailable");
 
         using var live = await client.GetAsync("/health/live");
         Assert.Equal(HttpStatusCode.OK, live.StatusCode);
@@ -92,7 +122,10 @@ public sealed class ControlStoreRecoveryTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
         Assert.False(host.Services.GetRequiredService<GatewayControlStoreState>().IsReady);
         Assert.Equal(garbage, await ReadSharedAsync(directory.DatabasePath));
-        Assert.DoesNotContain(host.Logs.Everything, static line => line.Contains("Stack", StringComparison.Ordinal) && line.Contains("hunter2", StringComparison.Ordinal));
+
+        // Operators get the framework's own diagnostics, but the file's content is never echoed into the log.
+        var fragment = Convert.ToBase64String(garbage.AsSpan(0, 24));
+        Assert.DoesNotContain(host.Logs.Everything, line => line.Contains(fragment, StringComparison.Ordinal) || line.Contains(Convert.ToHexString(garbage.AsSpan(0, 12)), StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -108,6 +141,12 @@ public sealed class ControlStoreRecoveryTests
 
         Assert.False(second.Services.GetRequiredService<GatewayControlStoreState>().IsReady);
         Assert.True(first.Services.GetRequiredService<GatewayControlStoreState>().IsReady);
+
+        // The refused instance must not touch the store at all: no migration, no catalog activation under the first one.
+        var catalogReadiness = second.Services.GetRequiredService<GatewayReadiness>().Current;
+        Assert.False(catalogReadiness.IsReady);
+        Assert.Equal("control-store-in-use", catalogReadiness.Reason);
+        Assert.Null(second.Services.GetRequiredService<GatewayCatalog>().Current);
         using var firstClient = first.CreateClient();
         using var firstLive = await firstClient.GetAsync("/health/live");
         Assert.Equal(HttpStatusCode.OK, firstLive.StatusCode);
@@ -122,8 +161,7 @@ public sealed class ControlStoreRecoveryTests
         using var client = host.CreateClient();
         await WaitForReadyAsync(client);
 
-        // An operator deletes or replaces the file under the running process: new connections see an empty database.
-        SqliteConnection.ClearAllPools();
+        // An operator deletes or replaces the file under the running process, without any help for the application's pool.
         File.Delete(directory.DatabasePath);
         File.Delete(directory.DatabasePath + "-wal");
         File.Delete(directory.DatabasePath + "-shm");
@@ -132,6 +170,23 @@ public sealed class ControlStoreRecoveryTests
         await WaitForReasonAsync(client, "control-store-unavailable");
         using var live = await client.GetAsync("/health/live");
         Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+    }
+
+    [Fact]
+    public async Task ReadinessFlipsWhenTheControlStoreFileIsDeletedWhileRunning()
+    {
+        using var directory = new TemporaryDirectory();
+        await using var host = NewHost(directory.DatabasePath);
+        await WaitForControlStoreAsync(host);
+        using var client = host.CreateClient();
+        await WaitForReadyAsync(client);
+
+        // Pooled connections still hold the unlinked file; the probe must look at the path, not at them.
+        File.Delete(directory.DatabasePath);
+        File.Delete(directory.DatabasePath + "-wal");
+        File.Delete(directory.DatabasePath + "-shm");
+
+        await WaitForReasonAsync(client, "control-store-unavailable");
     }
 
     [Fact]
@@ -216,6 +271,22 @@ public sealed class ControlStoreRecoveryTests
             Assert.True(DateTime.UtcNow < deadline, "Not ready in time: " + await response.Content.ReadAsStringAsync());
             await Task.Delay(100);
         }
+    }
+
+    internal static async Task WaitForLogAsync(GatewayTestHost host, string fragment)
+    {
+        var deadline = DateTime.UtcNow + Timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (host.Logs.Messages.Any(message => message.Contains(fragment, StringComparison.Ordinal)))
+            {
+                return;
+            }
+
+            await Task.Delay(100);
+        }
+
+        Assert.Fail($"No log line containing '{fragment}' was written.");
     }
 
     private static async Task WaitForReasonAsync(HttpClient client, string reason)

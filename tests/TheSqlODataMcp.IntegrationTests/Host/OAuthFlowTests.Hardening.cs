@@ -1,5 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using OpenIddict.Abstractions;
 using TheSqlODataMcp.Web.Hosting;
 using Xunit;
 
@@ -106,15 +108,14 @@ public sealed partial class OAuthFlowTests
     }
 
     [Fact]
-    public async Task AClientThatWasApprovedButNeverExchangedItsCodeIsPrunedWhenIdleAndAFreshOneIsKept()
+    public async Task AnApprovedClientKeepsItsSlotWhileAnUnapprovedIdleOneIsReclaimedAndAFreshOneIsKept()
     {
         var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
         await using var fixture = await OAuthFixture.StartWithClockAsync(clock, static settings => settings["OAuth:DynamicRegistrationLimit"] = "2");
-        var abandoned = await fixture.RegisterAsync();
-        var pkce = Pkce.Create();
+        var approved = await fixture.RegisterAsync();
         var approval = await fixture.CreateApprovalTokenAsync();
-        _ = await fixture.AuthorizeAsync(abandoned, pkce.Challenge, approval.Secret);
-        _ = await fixture.RegisterAsync();
+        _ = await fixture.AuthorizeAsync(approved, Pkce.Create().Challenge, approval.Secret);
+        var idle = await fixture.RegisterAsync();
 
         // Full, and nothing is old enough to prune yet (the registration cap protects the slots of people still consenting).
         using var full = await fixture.PostJsonAsync("/connect/register", """{"redirect_uris":["https://x.example/a"]}""");
@@ -122,6 +123,33 @@ public sealed partial class OAuthFlowTests
 
         clock.Advance(OAuthIdle + TimeSpan.FromMinutes(1));
         using var afterIdle = await fixture.PostJsonAsync("/connect/register", """{"redirect_uris":["https://x.example/b"]}""");
+        Assert.Equal(HttpStatusCode.Created, afterIdle.StatusCode);
+
+        // The client an administrator approved holds a token row (its authorization code) and survives; only the idle one went.
+        await using var scope = fixture.Host.Services.CreateAsyncScope();
+        var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        Assert.NotNull(await applications.FindByClientIdAsync(approved));
+        Assert.Null(await applications.FindByClientIdAsync(idle));
+    }
+
+    [Fact]
+    public async Task TheRegistrationPruneThrottleBelongsToTheHostSoOneHostsClockNeverStarvesAnother()
+    {
+        var ahead = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        await using (var first = await OAuthFixture.StartWithClockAsync(ahead, static settings => settings["OAuth:DynamicRegistrationLimit"] = "1"))
+        {
+            _ = await first.RegisterAsync();
+            ahead.Advance(TimeSpan.FromHours(2));
+            using var pruned = await first.PostJsonAsync("/connect/register", """{"redirect_uris":["https://x.example/a"]}""");
+            Assert.Equal(HttpStatusCode.Created, pruned.StatusCode);
+        }
+
+        // A second host in the same process, whose clock is two hours behind the first one's last prune, still prunes.
+        var behind = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        await using var second = await OAuthFixture.StartWithClockAsync(behind, static settings => settings["OAuth:DynamicRegistrationLimit"] = "1");
+        _ = await second.RegisterAsync();
+        behind.Advance(OAuthIdle + TimeSpan.FromMinutes(1));
+        using var afterIdle = await second.PostJsonAsync("/connect/register", """{"redirect_uris":["https://x.example/b"]}""");
         Assert.Equal(HttpStatusCode.Created, afterIdle.StatusCode);
     }
 

@@ -119,6 +119,7 @@ public static class AdminEndpoints
 
         if (!MatchesToken(presented, settings.AdminBootstrapToken!))
         {
+            GatewayLog.AdminLoginFailed(context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("TheSqlODataMcp.Web.Hosting.Admin"), remote);
             var attempts = context.RequestServices.GetRequiredService<AdminLoginFailureAudit>().Record();
             if (attempts > 0)
             {

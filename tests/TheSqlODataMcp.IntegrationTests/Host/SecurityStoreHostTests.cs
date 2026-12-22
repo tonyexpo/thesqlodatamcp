@@ -185,7 +185,9 @@ public sealed class SecurityStoreHostTests
 
         await using var wrong = NewHost(directory.DatabasePath, settings => settings["Security:MasterKey"] = other);
         using var client = wrong.CreateClient();
-        await Task.Delay(TimeSpan.FromSeconds(3));
+        await ControlStoreRecoveryTests.WaitForLogAsync(wrong, "security-key-mismatch");
+        using var readiness = await client.GetAsync("/health/ready");
+        Assert.Contains("security-key-mismatch", await readiness.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.False(wrong.Services.GetRequiredService<GatewayControlStoreState>().IsReady);
         Assert.DoesNotContain(wrong.Logs.Messages, message => message.Contains(configured, StringComparison.Ordinal) || message.Contains(other, StringComparison.Ordinal));
     }
@@ -215,7 +217,7 @@ public sealed class SecurityStoreHostTests
 
         await using var host = NewHost(directory.DatabasePath);
         using var client = host.CreateClient();
-        await Task.Delay(TimeSpan.FromSeconds(3));
+        await ControlStoreRecoveryTests.WaitForLogAsync(host, "control store");
 
         Assert.False(host.Services.GetRequiredService<GatewayControlStoreState>().IsReady);
         Assert.Equal("{\"Version\":\"1\",\"MasterKey\":\"AAAA\"}", await File.ReadAllTextAsync(directory.DatabasePath + ".keys"));

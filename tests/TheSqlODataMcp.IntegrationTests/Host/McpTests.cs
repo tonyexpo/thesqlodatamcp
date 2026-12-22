@@ -29,7 +29,7 @@ public sealed class McpTests
         + "entities:\n  - source: \"sales.Secrets\"\n    exposed: false\n  - source: \"sales.Audit\"\n    odata:\n      enabled: false\n"
         + "  - source: \"sales.Customers\"\n    description: \"Customer master data " + Injection + "\"\n    aliases: [\"clients\"]\n---\n# Catalog\n";
 
-    private static readonly string[] DescribeNames = ["sales.Customers", "sales.OrderLines", "sales.Totals", "sales.Nope"];
+    private static readonly string[] DescribeNames = ["sales.Customers", "sales.OrderLines", "sales.Totals", "sales.Audit", "sales.Nope"];
 
     private static readonly string[] AnonymousRoutes =
     [
@@ -39,6 +39,8 @@ public sealed class McpTests
     private static readonly string[] MissingName = ["sales.Missing"];
 
     private static readonly string[] OneName = ["sales.Customers"];
+
+    private static readonly string[] AuditName = ["sales.Audit"];
 
     private static readonly string[] DescribeAll = ["sales.Customers", "sales.Totals", "sales.Audit", "sales.Secrets", "sales.Missing"];
 
@@ -352,6 +354,104 @@ public sealed class McpTests
 
         // A hidden entity and a missing one answer identically.
         Assert.Equal(["sales.Secrets", "sales.Missing"], data.GetProperty("notFound").EnumerateArray().Select(static name => name.GetString()));
+    }
+
+    [Fact]
+    public async Task DescribeListsRelationshipsAndNeverOneWhoseTargetIsHidden()
+    {
+        await using var fixture = await StartAsync();
+        await using var client = await ConnectAsync(fixture);
+        var tools = (await client.ListToolsAsync()).ToDictionary(static tool => tool.Name, static tool => tool.ProtocolTool);
+
+        var result = await client.CallToolAsync("describe_entities", new Dictionary<string, object?> { ["entities"] = AuditName });
+
+        var data = result.StructuredContent!.Value;
+        var audit = Assert.Single(data.GetProperty("entities").EnumerateArray());
+        var relationship = Assert.Single(audit.GetProperty("relationships").EnumerateArray());
+        Assert.Equal("FK_Audit_Customers", relationship.GetProperty("name").GetString());
+        Assert.Equal("sales.Customers", relationship.GetProperty("target").GetString());
+        var pair = Assert.Single(relationship.GetProperty("fields").EnumerateArray());
+        Assert.Equal("AuditId", pair.GetProperty("source").GetString());
+        Assert.Equal("CustomerId", pair.GetProperty("target").GetString());
+        Assert.Equal("Which customer an audit row concerns.", relationship.GetProperty("description").GetString());
+
+        // The relationship to the hidden entity is not listed, and nothing in the answer, structured or text, names it.
+        foreach (var text in new[] { data.GetRawText(), Text(result) })
+        {
+            Assert.DoesNotContain("FK_Audit_Secrets", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Secrets", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("SecretId", text, StringComparison.Ordinal);
+        }
+
+        var schema = JsonSchema.FromText(tools["describe_entities"].OutputSchema!.Value.GetRawText());
+        Assert.True(schema.Evaluate(JsonNode.Parse(data.GetRawText()), new EvaluationOptions { OutputFormat = OutputFormat.List }).IsValid);
+    }
+
+    [Fact]
+    public async Task SearchMatchesARelationshipByNameAndNeverFindsOneWhoseTargetIsHidden()
+    {
+        await using var fixture = await StartAsync();
+        await using var client = await ConnectAsync(fixture);
+
+        var found = (await client.CallToolAsync("search_catalog", new Dictionary<string, object?> { ["query"] = "FK_Audit_Customers" })).StructuredContent!.Value;
+        var match = found.GetProperty("matches").EnumerateArray().First(static candidate => candidate.GetProperty("kind").GetString() == "relationship");
+        Assert.Equal("sales.Audit", match.GetProperty("entity").GetString());
+        Assert.Equal("FK_Audit_Customers", match.GetProperty("relationship").GetString());
+
+        var hidden = await client.CallToolAsync("search_catalog", new Dictionary<string, object?> { ["query"] = "FK_Audit_Secrets" });
+        Assert.Empty(hidden.StructuredContent!.Value.GetProperty("matches").EnumerateArray());
+        Assert.DoesNotContain("sales.Secrets", Text(hidden), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnUnknownArgumentNameCutThroughASurrogatePairIsStillAnInvalidArgumentsError()
+    {
+        await using var fixture = await StartAsync();
+        await using var client = await ConnectAsync(fixture);
+
+        // The 64-unit bound lands between the two halves of the emoji; the error must not turn into a server error.
+        var key = new string('k', 63) + "\U0001F600tail";
+        var result = await client.CallToolAsync("search_catalog", new Dictionary<string, object?> { ["query"] = "x", [key] = 1 });
+
+        Assert.True(result.IsError);
+        using var error = JsonDocument.Parse(Text(result));
+        Assert.Equal("mcp.invalidArguments", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task McpTrafficNeverReachesTheLogsWithArgumentsResultsOrCatalogMarkdown()
+    {
+        await using var fixture = await StartAsync(configure: settings =>
+        {
+            settings["Logging:LogLevel:Default"] = "Trace";
+            settings["Logging:LogLevel:Microsoft.AspNetCore"] = "Trace";
+            settings["Logging:LogLevel:ModelContextProtocol"] = "Trace";
+            settings["Logging:LogLevel:Microsoft.EntityFrameworkCore"] = "Trace";
+        });
+        fixture.Script = query => ODataTests.ODataFixture.Success(query, [[1, "ROWVALUE-7731"], [2, "ROWVALUE-9120"]], total: 2);
+        await using var client = await ConnectAsync(fixture);
+
+        const string literal = "LITERAL-4412";
+        var query = EntityQuery.Replace("""{"operator":"gt","arguments":[{"field":"c.CustomerId"},{"value":0}]}""", """{"operator":"eq","arguments":[{"field":"c.Name"},{"value":"LITERAL-4412"}]}""", StringComparison.Ordinal);
+        Assert.Contains(literal, query, StringComparison.Ordinal);
+
+        var queried = await client.CallToolAsync("query_data", Arguments(query));
+        Assert.True(queried.IsError != true, Text(queried));
+        Assert.Contains("ROWVALUE-7731", Text(queried), StringComparison.Ordinal);
+        _ = await client.CallToolAsync("validate_query", Arguments(query));
+        _ = await client.CallToolAsync("get_reporting_guide", new Dictionary<string, object?>());
+        _ = await client.CallToolAsync("search_catalog", new Dictionary<string, object?> { ["query"] = "customer" });
+        _ = await client.CallToolAsync("describe_entities", new Dictionary<string, object?> { ["entities"] = OneName });
+
+        Assert.NotEmpty(fixture.Host.Logs.Everything);
+        foreach (var secret in new[] { literal, "ROWVALUE-7731", "ROWVALUE-9120", Injection, "Customer master data", "# Guide" })
+        {
+            Assert.DoesNotContain(fixture.Host.Logs.Everything, line => line.Contains(secret, StringComparison.Ordinal));
+        }
+
+        // The floor holds the SDK's payload logging back even though the configuration asked for Trace.
+        Assert.DoesNotContain(fixture.Host.Logs.Everything, static line => line.StartsWith("[Trace]", StringComparison.Ordinal) && line.Contains(" ModelContextProtocol", StringComparison.Ordinal));
+        Assert.DoesNotContain(fixture.Host.Logs.Everything, static line => line.Contains("Request starting", StringComparison.Ordinal));
     }
 
     [Fact]

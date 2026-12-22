@@ -204,10 +204,17 @@ public sealed partial class AdminBackofficeTests
 
         Assert.Equal(1, (await admin.AuditActionsAsync()).Count(static action => action == "admin-login/failed"));
 
+        // Every attempt is logged, even those the audit row does not stand alone for.
+        Assert.Equal(3, admin.Fixture.Host.Logs.Messages.Count(static message => message.StartsWith("A backoffice sign-in failed", StringComparison.Ordinal)));
+
         clock.Advance(TimeSpan.FromSeconds(61));
         using var later = await admin.PostLoginAsync("guess-later");
         Assert.Equal(HttpStatusCode.Unauthorized, later.StatusCode);
         Assert.Equal(2, (await admin.AuditActionsAsync()).Count(static action => action == "admin-login/failed"));
+
+        // The first row stands for one attempt; the pending two plus the new one are written by the second row.
+        var attempts = await admin.AuditDetailsAsync("admin-login/failed");
+        Assert.Equal(["1", "3"], attempts);
     }
 
     // --- sessions -----------------------------------------------------------------------------------------------------
@@ -1335,6 +1342,9 @@ public sealed partial class AdminBackofficeTests
 
         public async Task<IReadOnlyList<string>> AuditActionsAsync() =>
             await QueryAsync("SELECT Action || '/' || Outcome FROM AdminAuditEvents ORDER BY Id");
+
+        public async Task<IReadOnlyList<string>> AuditDetailsAsync(string actionAndOutcome) =>
+            await QueryAsync($"SELECT json_extract(DetailsJson, '$.attempts') FROM AdminAuditEvents WHERE Action || '/' || Outcome = '{actionAndOutcome}' ORDER BY Id");
 
         public async Task<int> ApprovalTokenCountAsync() =>
             int.Parse((await QueryAsync("SELECT COUNT(*) FROM ApprovalTokens")).Single(), System.Globalization.CultureInfo.InvariantCulture);

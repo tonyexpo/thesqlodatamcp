@@ -14,6 +14,15 @@ public sealed record ClientRegistrationResult(int StatusCode, string? Error, str
     public static ClientRegistrationResult Failure(int status, string error, string description) => new(status, error, description, null);
 }
 
+/// <summary>Per-host state of dynamic registration: the registration gate and the prune throttle (shared by all requests).</summary>
+public sealed class ClientRegistrationState : IDisposable
+{
+    internal readonly SemaphoreSlim Gate = new(1, 1);
+    internal long LastPruneTicks = long.MinValue;
+
+    public void Dispose() => Gate.Dispose();
+}
+
 /// <summary>
 /// Bounded dynamic registration of public clients (RFC 7591, handoff §14). OpenIddict has no registration endpoint, so
 /// this application-owned service validates the metadata strictly, stores the client through OpenIddict's manager and
@@ -25,6 +34,7 @@ public sealed class ClientRegistrationService(
     IOpenIddictTokenManager tokens,
     GatewaySettings settings,
     TimeProvider timeProvider,
+    ClientRegistrationState state,
     ILogger<ClientRegistrationService> logger)
 {
     public const int MaxBodyBytes = 8 * 1024;
@@ -46,9 +56,8 @@ public sealed class ClientRegistrationService(
 
     private static readonly TimeSpan PruneInterval = TimeSpan.FromSeconds(30);
 
-    // v1 is one process (SQLite control store), so a process-wide gate makes count-prune-count-create atomic.
-    private static readonly SemaphoreSlim RegistrationGate = new(1, 1);
-    private static long lastPruneTicks = long.MinValue;
+    // v1 is one process (SQLite control store), so a per-host gate makes count-prune-count-create atomic.
+    private SemaphoreSlim RegistrationGate => state.Gate;
 
     public async Task<ClientRegistrationResult> RegisterAsync(JsonElement body, CancellationToken cancellationToken)
     {
@@ -125,11 +134,11 @@ public sealed class ClientRegistrationService(
             // The scan is linear in the number of clients and an anonymous caller can trigger it, so it runs at most
             // once per interval; between runs a full table simply answers 429.
             var nowTicks = now.UtcTicks;
-            var last = Interlocked.Read(ref lastPruneTicks);
+            var last = Interlocked.Read(ref state.LastPruneTicks);
             if (last == long.MinValue || nowTicks - last >= PruneInterval.Ticks)
             {
-                Interlocked.Exchange(ref lastPruneTicks, nowTicks);
                 await PruneUnusedAsync(now, cancellationToken).ConfigureAwait(false);
+                Interlocked.Exchange(ref state.LastPruneTicks, nowTicks);
             }
 
             if (await applications.CountAsync(cancellationToken).ConfigureAwait(false) >= settings.OAuth.DynamicRegistrationLimit)
@@ -203,8 +212,9 @@ public sealed class ClientRegistrationService(
     }
 
     /// <summary>
-    /// Deletes dynamically registered clients that never obtained a token and are older than <see cref="UnusedClientAge"/>.
-    /// A client that was approved but never exchanged its code holds a slot just as long as one that was never approved.
+    /// Deletes dynamically registered clients that never obtained any token row (an authorization code is one) and are older
+    /// than <see cref="UnusedClientAge"/>. A client an administrator approved keeps its slot until its token rows are
+    /// pruned by maintenance; only clients nobody approved are reclaimed here.
     /// </summary>
     public async Task<int> PruneUnusedAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -237,8 +247,15 @@ public sealed class ClientRegistrationService(
 
             if (!hasToken)
             {
-                await applications.DeleteAsync(application, cancellationToken).ConfigureAwait(false);
-                removed++;
+                try
+                {
+                    await applications.DeleteAsync(application, cancellationToken).ConfigureAwait(false);
+                    removed++;
+                }
+                catch (OpenIddictExceptions.ConcurrencyException)
+                {
+                    // The maintenance tick or another registration removed it first.
+                }
             }
         }
 

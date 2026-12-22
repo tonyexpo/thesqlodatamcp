@@ -61,6 +61,7 @@ public static class OAuthHostingExtensions
         services.AddSingleton<IConfigureOptions<OpenIddictServerAspNetCoreOptions>, OAuthAspNetCoreSetup>();
         services.AddSingleton<IConfigureOptions<OpenIddictValidationOptions>, OAuthValidationSetup>();
 
+        services.AddSingleton<ClientRegistrationState>();
         services.AddScoped<ClientRegistrationService>();
         services.AddScoped<OAuthAdministration>();
         services.AddHostedService<OAuthMaintenanceService>();
