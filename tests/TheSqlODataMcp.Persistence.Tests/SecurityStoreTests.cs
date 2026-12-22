@@ -1,6 +1,7 @@
 using Xunit;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using TheSqlODataMcp.Persistence.CatalogStore;
 using TheSqlODataMcp.Persistence.Security;
 
 namespace TheSqlODataMcp.Persistence.Tests;
@@ -89,6 +90,39 @@ public sealed class SecurityStoreTests
         }
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.CreateAsync("one too many", Now, null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AFailedAuditInsertIsDetachedSoTheNextWriteInTheSameContextStillWorks()
+    {
+        await using var fixture = await SqliteControlStoreFixture.CreateAsync(CancellationToken.None);
+        var failing = new FailOnceInterceptor();
+        var options = new DbContextOptionsBuilder<ControlStoreDbContext>()
+            .UseSqlite($"Data Source={fixture.DatabasePath}")
+            .AddInterceptors(failing)
+            .Options;
+        await using var context = new ControlStoreDbContext(options);
+        var store = new AdminAuditStore(context);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => store.AppendAsync("first", "failed", null, Now, CancellationToken.None));
+        Assert.Empty(context.ChangeTracker.Entries());
+
+        await store.AppendAsync("second", "succeeded", null, Now, CancellationToken.None);
+        var entry = Assert.Single(await store.ListRecentAsync(10, CancellationToken.None));
+        Assert.Equal("second", entry.Action);
+    }
+
+    private sealed class FailOnceInterceptor : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        private int calls;
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+            CancellationToken cancellationToken = default) =>
+            Interlocked.Increment(ref calls) == 1
+                ? throw new IOException("simulated disk failure")
+                : ValueTask.FromResult(result);
     }
 
     [Fact]

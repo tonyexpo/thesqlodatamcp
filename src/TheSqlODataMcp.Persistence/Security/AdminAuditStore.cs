@@ -42,8 +42,19 @@ public sealed partial class AdminAuditStore(ControlStoreDbContext dbContext, int
             }
         }
 
-        dbContext.AdminAuditEvents.Add(new StoredAdminAuditEvent(now, action!, outcome!, JsonSerializer.Serialize(safe)));
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var stored = new StoredAdminAuditEvent(now, action!, outcome!, JsonSerializer.Serialize(safe));
+        dbContext.AdminAuditEvents.Add(stored);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A failed insert must not stay tracked: the scoped context is shared with the rest of the request, and the next
+            // SaveChanges would retry (and fail on) this same row.
+            dbContext.Entry(stored).State = EntityState.Detached;
+            throw;
+        }
 
         var newest = await dbContext.AdminAuditEvents.MaxAsync(entry => entry.Id, cancellationToken).ConfigureAwait(false);
         var cutoff = newest - maxRetainedEvents;

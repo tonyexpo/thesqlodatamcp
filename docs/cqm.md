@@ -26,6 +26,8 @@ The normative contract is the strict JSON Schema at [`src/TheSqlODataMcp.Core/Cq
 }
 ```
 
+`distinct: true` returns each distinct row of the projection; its `orderBy` may only use expressions or aliases the projection selects (`cqm.distinctOrderNotSelected` otherwise).
+
 `version`, `from`, and `page` are always required. `page` bounds returned pagination, not database work: source scans,
 joins, aggregates and total counts still consume source resources even though binding, typing, normalization,
 planning, compilation and execution are implemented.

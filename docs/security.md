@@ -71,7 +71,7 @@ deprecated packages; a restore needs nuget.org (or a pre-populated cache) becaus
 - Dotted identifiers in catalog names are unsupported (TS-09). Hash policy remains ordinal (TS-08).
 - No lock files for NuGet restore; versions are pinned centrally and audited instead.
 - Kestrel limits are the framework defaults plus the gateway's own body caps.
-- One gateway instance per control store.
+- One gateway instance per control store, on a local file system: a control store on a network share without working file locking is unsupported.
 - Rate limits and the audit's `remote` use the connection address. Behind a reverse proxy with `Hosting:TrustForwardedHeaders` off every caller shares one address, so one anonymous caller can exhaust the token, authorize or login limit for all: configure the trusted proxy so forwarded addresses are honoured.
 - The backoffice login audit stands for a burst by one row; attempts after the last row of a burst are only in the log (one line each) until the next failure carries the count.
 - Load is bounded and tested at the executor (admission, deadline, byte budget); there is no cross-adapter load test in v1.

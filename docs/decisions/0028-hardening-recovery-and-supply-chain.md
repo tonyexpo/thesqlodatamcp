@@ -38,6 +38,10 @@ record settles the design choices that go beyond fixing individual findings.
     `eng/verify-supply-chain.sh` is the local oracle (GitHub Actions stays manual, D-02/D-03).
 11. **Sessions (owner-visible default).** Refresh tokens keep sliding expiry; revocation is the control. An absolute session
     lifetime is a possible later owner decision and is recorded as a known limit.
+12. **Corrections to earlier records.** ADR 0016 describes CQM schema evaluation as serialized by a lock; the implementation
+    evaluates against a per-thread schema instance and takes no lock (behaviour unchanged, wording superseded here). A
+    `distinct` query ordered by an expression it does not select is a stable `cqm.distinctOrderNotSelected` validation error
+    instead of a SQL Server failure (SQL 145).
 
 ## Consequences
 

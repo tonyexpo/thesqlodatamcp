@@ -63,6 +63,7 @@ public static class CqmValidationErrorCodes
     public const string GroupByIncomplete = "cqm.groupByIncomplete";
     public const string JoinShapeInvalid = "cqm.joinShapeInvalid";
     public const string OrderRequired = "cqm.orderRequired";
+    public const string DistinctOrderNotSelected = "cqm.distinctOrderNotSelected";
 }
 
 /// <summary>
