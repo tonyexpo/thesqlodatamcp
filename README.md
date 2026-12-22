@@ -53,6 +53,8 @@ file (`ControlStore:ConnectionString`), the public URL (`Hosting:PublicBaseUrl`)
 - [Authoritative project handoff](./docs/AI_DATA_GATEWAY_HANDOFF.md) — settled product boundaries, contracts, security model, release sequence, and v1 definition of done.
 - [Operator guides](./docs/guides/README.md) — install, OAuth, catalog authoring, backup and restore, upgrade, operations, troubleshooting.
 - [Security model](./docs/security.md) — threat model, recovery behaviour, logging policy, known limits.
+- [Capabilities and limits](./docs/capabilities.md) and [release notes](./docs/release-notes.md) — what v1 does, its defaults and limits, and what is still open.
+- [Release candidate record](./docs/release-candidate.md) and [client and security matrix](./docs/client-security-matrix.md) — the evidence behind each v1 claim and what only the owner can check.
 - [Status](./docs/status.md) ([owner view](./docs/status.html)) — current position, gates, open findings and owner decisions.
 - [Backlog](./docs/backlog.md) — milestones, SQL-00–17 steps with acceptance criteria and the handoff §29 crosswalk.
 - [Decisions](./docs/decisions.md) — decision log indexing the [ADRs](./docs/decisions/0001-project-identity.md).

@@ -95,26 +95,28 @@ identifier ever built from request text. **No host code (SQL-07+) starts before 
 | --- | --- | --- | --- |
 | **SQL-15** `DONE — UAT pending` | SQL-11, 14 | Threat model (§20), supply chain/secrets/errors review, bounded concurrent load, SQLite/crypto recovery, disk-full/permission/restart tests; triage TS-05/08/09/10 on evidence. Logs exclude tokens/literals/results/Markdown. | L |
 | **SQL-16** `DONE — UAT pending` | SQL-15 | Docker/Compose and self-contained Windows/Linux artifacts, sample DB/catalog/config, install/OAuth/catalog-authoring/backup/restore/upgrade/troubleshooting guides. Accept: clean installs and upgrades from real artifacts; restore to another host. | L |
-| **SQL-17** | SQL-16 + all | RC: frozen artifact, complete suites, client/security matrix, capability docs, release notes, final adversarial review. Accept: every §29 row evidenced (table below); owner authorizes tag and release. | M |
+| **SQL-17** `DONE — UAT pending` | SQL-16 + all | RC: frozen artifact, complete suites, client/security matrix, capability docs, release notes, final adversarial review. Accept: every §29 row evidenced (table below); owner authorizes tag and release. | M |
 
 ### Handoff §29 acceptance crosswalk
 
-| User outcome | Steps | Required proof |
-| --- | --- | --- |
-| Download release/container | SQL-16/17 | Install the frozen published artifact |
-| Configure SQL Server + persistent SQLite | SQL-01/07/16 | New host, persisted volume, no source writes |
-| Import optional Markdown/YAML | SQL-01/07/11 | Both input shapes and the no-overlay case |
-| Start the app | SQL-07/16 | Readiness/liveness and failed-source behaviour |
-| Authorize a real MCP client via OAuth | SQL-09/10/13 | Real client flow, not a mock token |
-| Discover/inspect the catalog | SQL-01/08/12/13 | Hidden-object denial; type/key/relationship metadata |
-| Entity and analytical queries without SQL | SQL-02–06/13 | Real fixture golden outputs and injection negatives |
-| Equivalent base OData | SQL-12/14 | Client plus shared equivalence corpus |
-| JSON `QUERY` or `POST` | SQL-08/14 | Both methods, same handler/result |
-| Revoke a client in the backoffice | SQL-10/11/14 | Immediate denial, persistent revocation |
-| Restart without losing OAuth/catalog | SQL-07/09/10/16 | SQLite/keys restored, valid and revoked states |
-| Source cannot write; docs accurate | SQL-14–17 | Least-privilege proof, reviewed docs |
-| Unsupported OData explicit; real clients | SQL-12–17 | Capability matrix and interoperability logs |
-| Windows/Linux downloads work | SQL-16/17 | Clean-machine artifact smoke per OS |
+SQL-17 closed it with the evidence recorded in [release-candidate.md](release-candidate.md): rows marked PARTIAL are evidenced as far as the development environment allows and name the owner check that remains (listed under UAT).
+
+| User outcome | Steps | Required proof | State (SQL-17) |
+| --- | --- | --- | --- |
+| Download release/container | SQL-16/17 | Install the frozen published artifact | PARTIAL (build and run the image and Compose; Windows) |
+| Configure SQL Server + persistent SQLite | SQL-01/07/16 | New host, persisted volume, no source writes | PARTIAL (second host, own SQL Server login) |
+| Import optional Markdown/YAML | SQL-01/07/11 | Both input shapes and the no-overlay case | EVIDENCED |
+| Start the app | SQL-07/16 | Readiness/liveness and failed-source behaviour | EVIDENCED |
+| Authorize a real MCP client via OAuth | SQL-09/10/13 | Real client flow, not a mock token | PARTIAL (real MCP clients, HTTPS) |
+| Discover/inspect the catalog | SQL-01/08/12/13 | Hidden-object denial; type/key/relationship metadata | EVIDENCED |
+| Entity and analytical queries without SQL | SQL-02–06/13 | Real fixture golden outputs and injection negatives | EVIDENCED |
+| Equivalent base OData | SQL-12/14 | Client plus shared equivalence corpus | PARTIAL (Excel, Power BI) |
+| JSON `QUERY` or `POST` | SQL-08/14 | Both methods, same handler/result | EVIDENCED |
+| Revoke a client in the backoffice | SQL-10/11/14 | Immediate denial, persistent revocation | PARTIAL (real browser) |
+| Restart without losing OAuth/catalog | SQL-07/09/10/16 | SQLite/keys restored, valid and revoked states | PARTIAL (Docker volume, second host, version upgrade) |
+| Source cannot write; docs accurate | SQL-14–17 | Least-privilege proof, reviewed docs | PARTIAL (production login, first-timer read) |
+| Unsupported OData explicit; real clients | SQL-12–17 | Capability matrix and interoperability logs | PARTIAL (real OData client logs) |
+| Windows/Linux downloads work | SQL-16/17 | Clean-machine artifact smoke per OS | PARTIAL (Windows run, second Linux distribution) |
 
 ## Post-v1
 
@@ -195,6 +197,13 @@ SQL-16 (packaging; no Docker daemon and no Windows host were available to the de
 - Review `THIRD-PARTY-NOTICES.md` with your legal advisor, in particular the Microsoft.Identity.Client.NativeInterop licence
   (its terms limit redistribution), and decide whether the package can ship (it arrives through Microsoft.Data.SqlClient).
 
+SQL-17 (release candidate; the evidence per §29 row and the owner remainders are in [release-candidate.md](release-candidate.md)):
+
+- Decide the tag and the release of `v1.0.0-rc.1`; if you tag a merge commit, rebuild with `eng/publish-artifacts.sh` there and record the
+  new hashes (the build embeds the source revision).
+- Run the client matrix items listed in [client-security-matrix.md](client-security-matrix.md): a real desktop MCP client, MCP
+  Inspector, Excel Power Query, Power BI Desktop, `/admin` in a real browser, the documented curl commands and `QUERY` through your proxy.
+
 ## Done
 
 | Item | Outcome |
@@ -208,6 +217,7 @@ SQL-16 (packaging; no Docker daemon and no Windows host were available to the de
 | QA0 2026-11-30 | Phase A′ + SQL-01c independently reviewed on `d51c117`: PASS_WITH_MINORS, no P0/P1; 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized. |
 | S0–S4 2026-12-02 | SQL-00 support-matrix ADR; SQL-01a/01b exposure filters and diagnostics; SQL-01d public guide; SQL-02a–02d snapshot binding and limits. Local gates: 412 non-SQL, 3 fixture-static, 4/4 real SQL; QA8-01/02/05 and Q1-01…06 closed. Q1 verdict PASS_WITH_MINORS. |
 | S5–S8 2026-12-02 | SQL-03 normalization/typing/capabilities; SQL-04 analytical shape and explicit joins; SQL-05 parameterized SQL compiler; SQL-06 execution, limits and compact envelope. Local gates: 433 non-SQL, 3 fixture-static, 6/6 real SQL; Q2 FAIL, Q2b FAIL, Q2c PASS_WITH_MINORS on `352f0e5`. |
+| Milestone 6 / SQL-17 2026-12-22 | Release candidate `1.0.0-rc.1`: capability reference, release notes, client and security matrix, §29 crosswalk with evidence per row ([release-candidate.md](release-candidate.md)); audience enforcement pinned at the protected endpoints, remaining OData refusals, YAML + Markdown bootstrap and hostile literals on real SQL tested. Gates on a clean clone: 1,055 non-SQL, 3 fixture-static, 25/25 real SQL, smoke 115 checks, archives reproducible. QA two rounds, no P0/P1. Tag and release are the owner's decision. |
 | Milestone 6 / SQL-16 2026-12-22 | Packaging: deterministic self-contained Linux/Windows archives, Dockerfile and Compose (sample profile), sample database/overlay/config under the least-privilege login, operator guides, generated third-party notices, strict configuration (Q3-07) with exit code 78 and no stack trace (Q3-13), quiet first start, 413 for undeclared-length MCP bodies (Q4c-06 on real Kestrel). Local gates on `ce7e067`: 1,044 non-SQL, 3 fixture-static, 24/24 real SQL, Linux artifact smoke with 114 checks. Docker, Windows and a version-to-version upgrade are UAT. |
 | Milestone 6 / SQL-15 2026-12-22 | Hardening: threat model and recovery tables (`docs/security.md`, ADR 0028), fail-closed key state and newer-database refusal, single-instance lock, live readiness probe, one error surface, bounded admission with deadline and byte budget on every column, schema-drift code, log floor against provider-scoped overrides, header-only bearer tokens, YAML alias refusal, OAuth/admin hardening, NuGet audit and Dependabot. Closes TS-05/10, OD-SEC-01, T2-06, T2-10, Q2c-03, QA8-04, REC-09 and the M4 AUTH-2/AUTH-R2-01/AUTH-R3-01, SanitizeName, key-file and migration-lock items. Local gates on `8cfccdb`: 1,020 non-SQL, 3 fixture-static, 23/23 real SQL; QA round 1 `9a86868` and round 2 `5395602` PASS_WITH_MINORS (no P0/P1). |
 | Milestone 5 2026-12-22 | SQL-12 OData v1 adapter (ADR 0026, `docs/odata.md`), SQL-13 MCP Streamable HTTP adapter (ADR 0027), SQL-14 cross-adapter equivalence corpus and least-privilege proof. TS-01 wiring, Q3-06 and Q4c-12 closed. Local gates on `a5afc5c`: 909 non-SQL, 3 fixture-static, 18/18 real SQL; QA round 1 `ea33f0c` CHANGES_REQUIRED (one P1), round 2 PASS_WITH_MINORS. |
@@ -216,16 +226,16 @@ SQL-16 (packaging; no Docker daemon and no Windows host were available to the de
 
 ## Carried over
 
-Open deferred findings only, under the step that must handle them first: ID · severity · origin · SHA · description.
+Open deferred findings only, as post-v1 work, reopened on evidence or on an owner request (SQL-17 was the last v1 step): ID · severity · origin · SHA · description.
 
-- **SQL-17:** REC-10 (half) · P3 · SQL-15 self-review · `9a86868` · log when a loose key-file permission is tightened (stray
+- **post-v1:** REC-10 (half) · P3 · SQL-15 self-review · `9a86868` · log when a loose key-file permission is tightened (stray
   `<db>.keys.*.tmp` files are removed in SQL-16).
-- **SQL-17:** S16-BODY · P2 · SQL-16 QA r1/r2 · `66265cd`, `a9f5f6b` · the explicit read-time body cap of the MCP and JSON adapters
+- **post-v1:** S16-BODY · P2 · SQL-16 QA r1/r2 · `66265cd`, `a9f5f6b` · the explicit read-time body cap of the MCP and JSON adapters
   (`ReadBoundedAsync`) is not proven by a test under TestServer (mutants e and f survive; another layer answers 413 there). The
   artifact smoke proves oversize chunked, declared and single-chunk bodies on real Kestrel; add a real-Kestrel test
   (`WebApplicationFactory.UseKestrel()` or a child process with a token) if the owner wants it in the fast tier. Related:
   the admin guard maps a chunked oversize form to 400 while a declared one gives 413 (R2-BODY-02).
-- **SQL-17 (SQL-16 QA, P3, `66265cd`/`a9f5f6b`):** configuration: scalar top-level typos (`Admin_BootstrapToken`) and
+- **post-v1 (SQL-16 QA, P3, `66265cd`/`a9f5f6b`):** configuration: scalar top-level typos (`Admin_BootstrapToken`) and
   transposed names in short sections are not detected, the near-miss rule can still reject a foreign variable such as
   `Auth__Authority` (CFG-04, CFG2-03); a bad edit of a live `appsettings*.json` can crash the process through the file watcher
   (CFG2-01); the no-config start prints a duplicated `IncludedSchemas` message with the parameter name. Packaging: the Docker
@@ -236,7 +246,7 @@ Open deferred findings only, under the step that must handle them first: ID · s
   Notices: the drift check is not wired into a gate (TPN-3), a deprecated `licenseUrl` stands for the licence of
   System.ComponentModel.Annotations (TPN-4), MIT/BSD texts and the SNI redistribution terms are not reproduced (TPN-R2-02,
   owner legal review), the NuGet cache location now follows `NUGET_PACKAGES` but the generator needs a restore (TPN-R2-03).
-- **SQL-17 (SQL-15 QA r1/r2, P3, `9a86868`/`5395602`; re-deferred by SQL-16, none blocks a required path):**
+- **post-v1 (SQL-15 QA r1/r2, P3, `9a86868`/`5395602`; re-deferred by SQL-16, none blocks a required path):**
   - Operations: the failed-login audit row stands for a burst while the attempts after its last row are only in the log
     (LOG-R1-05, OAH-03); unapproved clients are reclaimed 15–30 minutes after registration, which can end a slow consent
     (OAH-02); rate limits and audit `remote` use the connection address behind an untrusted proxy (AUTH-1, OAH-05); the orphan
@@ -277,3 +287,8 @@ Open deferred findings only, under the step that must handle them first: ID · s
   path/query/userinfo); equivalence corpus breadth (EQ-R2-01/02, normalization hides scale/zone, fingerprint covers 7 of 12 tables,
   H4–H7, DOC-R2-02 read-only enforced by the operator-provisioned principal); test strength (T2-01…05, T2-07…09, T2-11, T2-12,
   T3-13…19, T-12, the Q4c-12 guard under the SQL-08 test).
+- **post-v1 (SQL-17 QA r1/r2, P3, `ff511c6`/`82a3a70`):** archive file modes follow the builder's umask (M6-R1-01); a store fault
+  in client registration answers 400 "not valid Unicode" and is not logged (M6-R1-03); no test ties `docs/odata.md`, the shipped
+  pages or the archive docs set to the code (the smoke now checks the files exist); the no-configuration start repeats
+  `IncludedSchemas` with a parameter suffix; OData skips entities without a usable key without a catalog-level hint; the
+  `ReadBoundedAsync` size check remains unproven under TestServer (S16-BODY).

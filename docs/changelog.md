@@ -3,6 +3,14 @@
 ## [Unreleased]
 
 ### Added
+- Milestone 6 / SQL-17 (2026-12-22, release candidate `1.0.0-rc.1`, frozen commit `aafee77`, delivery pending): the capability
+  reference (`docs/capabilities.md`), release notes, client and security matrix and the release-candidate record with the §29
+  crosswalk. The archives now ship the capability reference and the release notes, and the artifact smoke checks that the shipped
+  pages exist. New tests: audience enforcement at the protected endpoints (with a foreign audience and with another public
+  address), the OData refusals of `$levels`, `$id`, `$deltatoken`, `$entity`, `$value` and aliases, a separate YAML + Markdown
+  bootstrap pair through configuration, and hostile text literals on real SQL Server that leave the source unchanged.
+  `docs/odata.md` and `docs/security.md` were corrected where they disagreed with the code (`$entity` path, `has`, the audience
+  is the whole gateway).
 - Milestone 6 / SQL-16 (2026-12-22, ADR 0029, code `ce7e067`, delivery pending): packaging. `eng/publish-artifacts.sh` builds
   deterministic self-contained `linux-x64` (`.tar.gz`) and `win-x64` (`.zip`) archives with the sample, the guides, licence,
   third-party notices and both runtime notice files; a `Dockerfile` and `deploy/docker-compose.yml` (read-only root, no
