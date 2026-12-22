@@ -11,11 +11,11 @@ Related: [release notes](release-notes.md), [capabilities](capabilities.md), [cl
 | Item | Value |
 | --- | --- |
 | Version | `1.0.0-rc.1` (archive names `thesqlodatamcp-1.0.0-rc.1-linux-x64.tar.gz` and `…-win-x64.zip`) |
-| Frozen source commit | `46ef8e256646dda35d286dcbd3edd8e02084cc3c` |
+| Frozen source commit | `3ff2caadf28f5d1edaa78c775e3afc4ef9cac486` |
 | Branch | `claude/inspiring-cannon-x2874p` (Milestone 6 delivery) |
 | SDK and runtime | .NET SDK 10.0.116 (`global.json` 10.0.110 `latestPatch`), self-contained runtime bundled in the archives |
-| Linux archive SHA-256 | `3e3fde22c193353edfd0a1a01afa2d967df1ca88d4a60df32a21f57ef649f278` |
-| Windows archive SHA-256 | `933f3496fb9ce2b1c212b500cd274e8198ea897078a1a27fba585c6b50158b2b` |
+| Linux archive SHA-256 | `0293fbc5fbff72336844663ee5b1447db4493c51d2fbe754cd6bbe21d5f27ad7` |
+| Windows archive SHA-256 | `6fd39c02a94f107fd0ec3b03a69e5b77ab61c9db869025c7c0626f9e1cb0db64` |
 | Reproducibility | `eng/publish-artifacts.sh 1.0.0-rc.1` run twice from the clean clone produced identical `SHA256SUMS` |
 
 Only `docs/security.md`, `docs/odata.md`, `docs/cqm.md`, `docs/capabilities.md`, `docs/release-notes.md` and the guides are
@@ -27,12 +27,12 @@ shipped in the archives. Commits after the frozen commit that touch only other d
 | Gate | Result |
 | --- | --- |
 | Restore and build (`dotnet build thesqlodatamcp.slnx`, warnings are errors, NuGet audit on) | 0 warnings, 0 errors |
-| Non-SQL tests | 1,053 pass, 0 fail, 0 skip (Core 292, Integration 505, Persistence 82, Protocol 1, SqlServer 173) |
+| Non-SQL tests | 1,055 pass, 0 fail, 0 skip (Core 292, Integration 507, Persistence 82, Protocol 1, SqlServer 173) |
 | Real SQL Server (local SQL Server 2025, serialized, `-m:1`) | 25 pass, 0 fail, 0 skip |
 | Fixture-static | 3 pass |
 | `dotnet format --verify-no-changes`, Markdown links, supply chain (no vulnerable packages), third-party notices current | pass |
-| Flakiness probe: the start-up, OAuth, recovery, key-store and backoffice host tests, three times | 166 pass each time |
-| Linux artifact smoke on the frozen archive (`eng/smoke-artifact.sh`, real SQL Server, real Kestrel) | pass, 114 checks: install, restart, same-version upgrade, restore to a second directory with and without the key file, online backup, key loss, oversize bodies, secret-free logs |
+| Flakiness probe: the start-up, OAuth, recovery, key-store and backoffice host tests, three times | 168 pass each time |
+| Linux artifact smoke on the frozen archive (`eng/smoke-artifact.sh`, real SQL Server, real Kestrel) | pass, 115 checks: install, restart, same-version upgrade, restore to a second directory with and without the key file, online backup, key loss, oversize bodies, secret-free logs |
 | Artifacts | both archives verified against `SHA256SUMS`; built twice with identical hashes |
 | Not run | Docker build and run, the Compose sample profile, the Windows archive, real desktop clients, a real browser, HTTPS through a reverse proxy: owner UAT |
 
