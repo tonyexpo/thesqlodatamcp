@@ -11,12 +11,12 @@ Related: [release notes](release-notes.md), [capabilities](capabilities.md), [cl
 | Item | Value |
 | --- | --- |
 | Version | `1.0.0-rc.1` (archive names `thesqlodatamcp-1.0.0-rc.1-linux-x64.tar.gz` and `…-win-x64.zip`) |
-| Frozen source commit | RC_COMMIT |
+| Frozen source commit | `46ef8e256646dda35d286dcbd3edd8e02084cc3c` |
 | Branch | `claude/inspiring-cannon-x2874p` (Milestone 6 delivery) |
 | SDK and runtime | .NET SDK 10.0.116 (`global.json` 10.0.110 `latestPatch`), self-contained runtime bundled in the archives |
-| Linux archive SHA-256 | RC_LINUX_SHA |
-| Windows archive SHA-256 | RC_WIN_SHA |
-| Reproducibility | RC_REPRO |
+| Linux archive SHA-256 | `3e3fde22c193353edfd0a1a01afa2d967df1ca88d4a60df32a21f57ef649f278` |
+| Windows archive SHA-256 | `933f3496fb9ce2b1c212b500cd274e8198ea897078a1a27fba585c6b50158b2b` |
+| Reproducibility | `eng/publish-artifacts.sh 1.0.0-rc.1` run twice from the clean clone produced identical `SHA256SUMS` |
 
 Only `docs/security.md`, `docs/odata.md`, `docs/cqm.md`, `docs/capabilities.md`, `docs/release-notes.md` and the guides are
 shipped in the archives. Commits after the frozen commit that touch only other documents (this record, `status.md`,
@@ -24,7 +24,17 @@ shipped in the archives. Commits after the frozen commit that touch only other d
 
 ## Suites run on a clean clone of the frozen commit
 
-RC_SUITES
+| Gate | Result |
+| --- | --- |
+| Restore and build (`dotnet build thesqlodatamcp.slnx`, warnings are errors, NuGet audit on) | 0 warnings, 0 errors |
+| Non-SQL tests | 1,053 pass, 0 fail, 0 skip (Core 292, Integration 505, Persistence 82, Protocol 1, SqlServer 173) |
+| Real SQL Server (local SQL Server 2025, serialized, `-m:1`) | 25 pass, 0 fail, 0 skip |
+| Fixture-static | 3 pass |
+| `dotnet format --verify-no-changes`, Markdown links, supply chain (no vulnerable packages), third-party notices current | pass |
+| Flakiness probe: the start-up, OAuth, recovery, key-store and backoffice host tests, three times | 166 pass each time |
+| Linux artifact smoke on the frozen archive (`eng/smoke-artifact.sh`, real SQL Server, real Kestrel) | pass, 114 checks: install, restart, same-version upgrade, restore to a second directory with and without the key file, online backup, key loss, oversize bodies, secret-free logs |
+| Artifacts | both archives verified against `SHA256SUMS`; built twice with identical hashes |
+| Not run | Docker build and run, the Compose sample profile, the Windows archive, real desktop clients, a real browser, HTTPS through a reverse proxy: owner UAT |
 
 GitHub Actions is manual-only (decision D-03) and was not run: the local gates above are the evidence.
 
@@ -49,7 +59,7 @@ rest is listed as owner UAT, not claimed.
 | 10 | Revoke a client in the backoffice | PARTIAL | `AdminBackofficeTests` (revoking an authorization, client, session, approval token or deleting a client denies the next request), `OAuthFlowTests.EveryAdministrativeRevocationEndsAccessOnTheNextRequest`, `RevocationSurvivesARestartOfTheHost`, smoke (revocation, then a restart) | `/admin` in a real browser; a real client seeing its next request denied. No single test combines the backoffice route with a restart (the two halves are tested separately on the same store) |
 | 11 | Restart without losing OAuth/catalog | PARTIAL | `OAuthFlowTests` (tokens, codes and refresh tokens survive a restart), `SecurityStoreHostTests`, `AdminBackofficeTests.AnUploadedOverlaySurvivesARestartAndNeverReExposesWhatWasHidden`, artifact smoke phases for restart, same-version upgrade, restore with and without the key file, online backup | Docker volume restart, version-to-version upgrade, restore on a second host |
 | 12 | Source cannot write; docs accurate | PARTIAL | Real-SQL `EveryAdapterAnswersTheCorpusIdenticallyAndTheGatewayAccountCannotWrite` (the login is `db_datareader` only, eleven write or DDL statements are refused, the data fingerprint is unchanged after every adapter ran), the sample deployment test, the documentation-consistency tests and the link check; adversarial QA rounds on SQL-14 to SQL-17 | That the owner's production login is `db_datareader` only; the owner's first-timer read of the guides |
-| 13 | Unsupported OData explicit; real clients | PARTIAL | `ODataTests.EverythingOutsideTheV1ProfileFailsExplicitlyWithAStatusAndCode` (about 30 routes, status and code), write methods `405`, content negotiation `406`, capability matrix in [odata.md](odata.md) | Interoperability logs from a real OData client (none yet) |
+| 13 | Unsupported OData explicit; real clients | PARTIAL | `ODataTests.EverythingOutsideTheV1ProfileFailsExplicitlyWithAStatusAndCode` (about 40 routes, status and code), write methods `405`, content negotiation `406`, capability matrix in [odata.md](odata.md) | Interoperability logs from a real OData client (none yet) |
 | 14 | Windows/Linux downloads work | PARTIAL | Linux: artifact smoke on the frozen archive. Windows: archive built, hashed and checked statically only | A Windows run and the service wrapper; a Linux run on a second distribution |
 
 The client matrix and the threat-by-threat security matrix are in [client-security-matrix.md](client-security-matrix.md).
