@@ -11,18 +11,29 @@ GatewayLogFloor.Apply(builder.Logging);
 
 builder.Services.AddGatewayHosting(builder.Configuration, builder.Environment.ContentRootPath);
 
-var app = builder.Build();
+try
+{
+    var app = builder.Build();
 
-app.UseGatewayExceptionHandling();
-app.UseForwardedHeaders();
-app.UseRateLimiter();
-app.UseGatewayAuthentication();
-app.UseAuthorization();
-app.MapGatewayHealthEndpoints();
-app.MapGatewayOAuth();
-app.MapGatewayAdmin();
-app.MapGatewayApis();
+    app.UseGatewayExceptionHandling();
+    app.UseForwardedHeaders();
+    app.UseRateLimiter();
+    app.UseGatewayAuthentication();
+    app.UseAuthorization();
+    app.MapGatewayHealthEndpoints();
+    app.MapGatewayOAuth();
+    app.MapGatewayAdmin();
+    app.MapGatewayApis();
 
-app.Run();
+    app.Run();
+}
+catch (Exception exception) when (GatewayStartupFailure.TryGetErrors(exception, out var errors))
+{
+    // Configuration is validated while the pipeline is built and when the host starts: report it for an operator
+    // (exit code 78) instead of an unhandled-exception stack trace. Anything else keeps its normal crash behaviour.
+    return GatewayStartupFailure.Report(errors, Console.Error);
+}
+
+return 0;
 
 public partial class Program;

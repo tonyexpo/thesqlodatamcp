@@ -2,6 +2,7 @@ using TheSqlODataMcp.Web.Hosting.Security;
 using System.Net;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.Options;
 
 namespace TheSqlODataMcp.Web.Hosting;
@@ -28,6 +29,85 @@ internal static class GatewayOptionsBinder
         options.Mcp = BindSection<McpSection>(configuration, "Mcp");
         options.OData = BindSection<ODataSection>(configuration, "OData");
         options.Features = BindSection<FeaturesSection>(configuration, "Features");
+        RejectUnknownSections(configuration);
+    }
+
+    /// <summary>
+    /// Top-level configuration sections the gateway or the ASP.NET host reads. Anything else that has children
+    /// (a JSON object, or an environment variable with a double underscore) is a typo such as <c>Hostng</c>
+    /// that would otherwise be silently ignored while the intended setting keeps its default.
+    /// </summary>
+    internal static readonly string[] GatewaySections =
+        ["DataSource", "ControlStore", "Catalog", "Query", "OAuth", "Admin", "Security", "Hosting", "Mcp", "OData", "Features"];
+
+    private static readonly string[] HostSections = ["Logging", "Kestrel", "Certificates", "HostFiltering"];
+
+    private static void RejectUnknownSections(IConfiguration configuration)
+    {
+        // Environment variables are shared with every other program on the machine: names such as
+        // __ETC_PROFILE_NIX_SOURCED split into an unnamed section, so for them only a near miss of a gateway
+        // section ("Hostng__PublicBaseUrl") is reported. Files, the command line and other providers are the
+        // operator's own settings, so every unknown section there is an error.
+        var strictKeys = configuration is IConfigurationRoot root
+            ? root.Providers
+                .Where(static provider => provider is not EnvironmentVariablesConfigurationProvider)
+                .SelectMany(static provider => provider.GetChildKeys([], null))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        var errors = new List<string>();
+        foreach (var child in configuration.GetChildren())
+        {
+            if (string.IsNullOrWhiteSpace(child.Key)
+                || !child.GetChildren().Any()
+                || GatewaySections.Concat(HostSections).Contains(child.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var suggestion = GatewaySections
+                .Select(known => (known, distance: EditDistance(known.ToLowerInvariant(), child.Key.ToLowerInvariant())))
+                .OrderBy(static candidate => candidate.distance)
+                .First();
+            var nearMiss = suggestion.distance <= 3;
+            if (!nearMiss && strictKeys is not null && !strictKeys.Contains(child.Key))
+            {
+                continue;
+            }
+
+            errors.Add(nearMiss
+                ? $"Unknown configuration section '{child.Key}'. Did you mean '{suggestion.known}'?"
+                : $"Unknown configuration section '{child.Key}'.");
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new GatewayConfigurationException(errors);
+        }
+    }
+
+    private static int EditDistance(string left, string right)
+    {
+        var previous = new int[right.Length + 1];
+        var current = new int[right.Length + 1];
+        for (var j = 0; j <= right.Length; j++)
+        {
+            previous[j] = j;
+        }
+
+        for (var i = 1; i <= left.Length; i++)
+        {
+            current[0] = i;
+            for (var j = 1; j <= right.Length; j++)
+            {
+                var cost = left[i - 1] == right[j - 1] ? 0 : 1;
+                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+
+            (previous, current) = (current, previous);
+        }
+
+        return previous[right.Length];
     }
 
     private static T BindSection<T>(IConfiguration configuration, string name)

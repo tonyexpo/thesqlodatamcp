@@ -1,0 +1,81 @@
+# thesqlodatamcp: gateway (+ optional sample SQL Server).
+#
+#   cp .env.example .env        # fill it in
+#   docker compose up -d --build
+#   docker compose --profile sample up -d --build     # also starts a throwaway SQL Server with the sample database
+#
+# Run from this directory. See docs/guides/install.md.
+name: thesqlodatamcp
+
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: thesqlodatamcp:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Hosting__PublicBaseUrl: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL in .env}
+      Hosting__TrustForwardedHeaders: "true"
+      Hosting__TrustedNetworks__0: ${TRUSTED_PROXY_NETWORK:-172.16.0.0/12}
+      Admin__BootstrapToken: ${ADMIN_BOOTSTRAP_TOKEN:?set ADMIN_BOOTSTRAP_TOKEN in .env}
+      DataSource__ConnectionString: ${SOURCE_CONNECTION_STRING:?set SOURCE_CONNECTION_STRING in .env}
+      DataSource__IncludedSchemas__0: sales
+      DataSource__ExcludedObjects__0: sales.AuditLog
+      # The sample overlay ships in the image; mount your own file and point this at it for a real deployment.
+      Catalog__BootstrapMarkdownPath: sample/catalog-overlay.md
+      Features__JsonApi: "true"
+      Features__OData: "true"
+      Features__Mcp: "true"
+      Features__HttpQueryMethod: "true"
+    volumes:
+      - gateway-data:/data
+    # The only writable paths are the data volume and a small tmpfs.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: 1g
+
+  # --- sample profile only ---------------------------------------------------------------------------------------
+  sample-sql:
+    profiles: ["sample"]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SAMPLE_SA_PASSWORD:?set SAMPLE_SA_PASSWORD in .env}
+    volumes:
+      - sample-sql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  sample-sql-init:
+    profiles: ["sample"]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on:
+      sample-sql:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      SAMPLE_SA_PASSWORD: ${SAMPLE_SA_PASSWORD:?set SAMPLE_SA_PASSWORD in .env}
+      SAMPLE_READER_PASSWORD: ${SAMPLE_READER_PASSWORD:?set SAMPLE_READER_PASSWORD in .env}
+    volumes:
+      - ./sample/sample-database.sql:/sample/sample-database.sql:ro
+      - ./sample/init-sample.sh:/sample/init-sample.sh:ro
+    entrypoint: ["/bin/bash", "/sample/init-sample.sh"]
+
+volumes:
+  gateway-data:
+  sample-sql-data:

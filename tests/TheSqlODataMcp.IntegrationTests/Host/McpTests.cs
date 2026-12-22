@@ -720,6 +720,50 @@ public sealed class McpTests
     }
 
     [Fact]
+    public async Task AnOversizedBodyWithoutADeclaredLengthIsRefusedWith413NotAServerError()
+    {
+        // Q4c-06: a chunked body declares no Content-Length, so only the read-time cap can stop it. The MCP SDK wraps a failed
+        // read in its own exception type; the endpoint must still answer 413, and must not run anything.
+        await using var fixture = await StartAsync();
+        var padding = new string('x', CqmLimits.Default.MaxBytes + 40_000);
+        var body = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "tools/call",
+            ["params"] = new JsonObject { ["name"] = "search_catalog", ["arguments"] = new JsonObject { ["query"] = padding } },
+        }.ToJsonString();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp") { Content = new ChunkedContent(Encoding.UTF8.GetBytes(body)) };
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        Assert.Null(request.Content.Headers.ContentLength);
+
+        using var response = await fixture.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Equal(0, fixture.Engine.Executions);
+    }
+
+    /// <summary>Content that never reports its length, so the request goes out chunked and declares no Content-Length.</summary>
+    private sealed class ChunkedContent(byte[] bytes) : HttpContent
+    {
+        protected override async Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context)
+        {
+            for (var offset = 0; offset < bytes.Length; offset += 8192)
+            {
+                await stream.WriteAsync(bytes.AsMemory(offset, Math.Min(8192, bytes.Length - offset)));
+            }
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    [Fact]
     public async Task ACqmDocumentOverTheByteLimitIsRefusedAsAToolError()
     {
         await using var fixture = await StartAsync(configure: _ => { });

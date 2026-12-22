@@ -47,6 +47,8 @@ public sealed class GatewayKeyMaterial
         return new GatewayKeyMaterial((byte[])configured.Clone(), "configuration");
     }
 
+    private static readonly TimeSpan StrayTemporaryAge = TimeSpan.FromMinutes(5);
+
     /// <summary>Loads the key file, creating it atomically with owner-only permissions on first use.</summary>
     public static GatewayKeyMaterial FromKeyFile(string path)
     {
@@ -63,7 +65,34 @@ public sealed class GatewayKeyMaterial
         }
 
         FilePermissions.RestrictToOwner(path);
+        RemoveStrayTemporaryFiles(path);
         return new GatewayKeyMaterial(Read(path), "key-file");
+    }
+
+    /// <summary>
+    /// A creator that was killed between writing and moving its temporary key file leaves <c>&lt;key&gt;.&lt;guid&gt;.tmp</c> behind,
+    /// holding key material. Files old enough that no live creator can still own them are removed.
+    /// </summary>
+    private static void RemoveStrayTemporaryFiles(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(fullPath)!;
+        try
+        {
+            foreach (var candidate in Directory.EnumerateFiles(directory, Path.GetFileName(fullPath) + ".*.tmp"))
+            {
+                var suffix = Path.GetFileName(candidate)[(Path.GetFileName(fullPath).Length + 1)..^4];
+                if (suffix.Length == 32 && suffix.All(char.IsAsciiHexDigitLower)
+                    && DateTime.UtcNow - File.GetLastWriteTimeUtc(candidate) > StrayTemporaryAge)
+                {
+                    File.Delete(candidate);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Housekeeping only: a file that cannot be removed now is retried at the next start.
+        }
     }
 
     private static void Create(string path)

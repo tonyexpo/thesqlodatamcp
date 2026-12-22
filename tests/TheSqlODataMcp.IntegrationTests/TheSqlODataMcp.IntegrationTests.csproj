@@ -30,6 +30,10 @@
     <None Include="../../src/TheSqlODataMcp.SqlServer/TheSqlODataMcp.SqlServer.csproj" Link="scaffold/TheSqlODataMcp.SqlServer.csproj" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/TheSqlODataMcp.Web/TheSqlODataMcp.Web.csproj" Link="scaffold/TheSqlODataMcp.Web.csproj" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/TheSqlODataMcp.Web/appsettings.json" Link="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../deploy/sample/**/*">
+      <Link>deploy/sample/%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="../fixtures/reporting-catalog/**/*">
       <Link>fixtures/reporting-catalog/%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

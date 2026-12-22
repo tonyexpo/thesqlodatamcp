@@ -118,6 +118,18 @@ public static class GatewayHostingExtensions
         services.AddOptions<ForwardedHeadersOptions>()
             .Configure<GatewaySettings>(static (options, settings) => ConfigureForwardedHeaders(options, settings));
 
+        // The framework reads the Data Protection key ring when the host starts, which on a first start is before the control
+        // store has its tables: a clean install would log a stack trace for a condition that fixes itself. The ring is read
+        // on first use instead, and the control-store gate only lets a caller that needs it through after the migration.
+        // Every AddDataProtection call (OpenIddict, antiforgery, cookies) registers the warm-up again, so this runs last.
+        foreach (var warmUp in services
+            .Where(static descriptor => descriptor.ServiceType == typeof(IHostedService)
+                && descriptor.ImplementationType?.Name == "DataProtectionHostedService")
+            .ToArray())
+        {
+            services.Remove(warmUp);
+        }
+
         return services;
     }
 

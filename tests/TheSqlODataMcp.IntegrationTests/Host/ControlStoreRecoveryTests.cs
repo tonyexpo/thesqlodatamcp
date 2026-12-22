@@ -153,6 +153,25 @@ public sealed class ControlStoreRecoveryTests
     }
 
     [Fact]
+    public async Task AFirstStartOnAnEmptyDirectoryLogsNoErrors()
+    {
+        // A clean install must not print a stack trace for a condition that resolves itself: the Data Protection key ring
+        // is read on first use, after the control store has its tables, not when the host starts.
+        using var directory = new TemporaryDirectory();
+        await using var host = NewHost(directory.DatabasePath);
+        await WaitForControlStoreAsync(host);
+        using var client = host.CreateClient();
+        await WaitForReadyAsync(client);
+
+        var problems = host.Logs.Everything
+            .Where(static line => line.StartsWith("[Error]", StringComparison.Ordinal)
+                || line.StartsWith("[Critical]", StringComparison.Ordinal)
+                || line.Contains("no such table", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Assert.Empty(problems);
+    }
+
+    [Fact]
     public async Task ARefusedSecondInstanceBecomesReadyOnceTheFirstOneReleasesTheStore()
     {
         using var directory = new TemporaryDirectory();

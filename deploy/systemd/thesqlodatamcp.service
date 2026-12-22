@@ -1,0 +1,38 @@
+# Example unit. Install the archive under /opt/thesqlodatamcp, create the service account and the environment file:
+#
+#   useradd --system --home-dir /var/lib/thesqlodatamcp --shell /usr/sbin/nologin thesqlodatamcp
+#   install -d -o thesqlodatamcp -g thesqlodatamcp -m 0700 /var/lib/thesqlodatamcp
+#   install -m 0600 -o root -g root gateway.env /etc/thesqlodatamcp/gateway.env   # secrets live here, see the install guide
+[Unit]
+Description=thesqlodatamcp read-only data gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=thesqlodatamcp
+Group=thesqlodatamcp
+WorkingDirectory=/opt/thesqlodatamcp
+EnvironmentFile=/etc/thesqlodatamcp/gateway.env
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://127.0.0.1:8080
+Environment=ControlStore__ConnectionString=Data Source=/var/lib/thesqlodatamcp/gateway.db
+ExecStart=/opt/thesqlodatamcp/TheSqlODataMcp.Web
+Restart=on-failure
+RestartSec=5
+# A configuration error exits with code 78 and will not fix itself: do not restart-loop on it.
+RestartPreventExitStatus=78
+
+# Hardening: the process needs its own data directory and the network, nothing else.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/thesqlodatamcp
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

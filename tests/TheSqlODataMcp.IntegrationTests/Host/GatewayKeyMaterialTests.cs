@@ -50,4 +50,29 @@ public sealed class GatewayKeyMaterialTests
         Assert.NotEqual(keys[0], other.Derive(purposes[0]));
         Assert.Throws<ArgumentException>(() => material.Derive(" "));
     }
+
+    [Fact]
+    public void AStaleTemporaryKeyFileLeftByAKilledCreatorIsRemovedAndARecentOneIsKept()
+    {
+        // REC-10: a creator killed between writing and moving leaves <key>.<guid>.tmp with key material in it.
+        using var directory = new TemporaryDirectory();
+        var keyPath = directory.DatabasePath + ".keys";
+        var stale = keyPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var recent = keyPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var unrelated = keyPath + ".backup.tmp";
+        foreach (var file in new[] { stale, recent, unrelated })
+        {
+            File.WriteAllText(file, "leftover");
+        }
+
+        File.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddHours(-1));
+        File.SetLastWriteTimeUtc(unrelated, DateTime.UtcNow.AddHours(-1));
+
+        _ = GatewayKeyMaterial.FromKeyFile(keyPath);
+
+        Assert.False(File.Exists(stale));
+        Assert.True(File.Exists(recent), "a file a live creator may still own is left alone");
+        Assert.True(File.Exists(unrelated), "only files named like this creator's temporary files are touched");
+        Assert.True(File.Exists(keyPath));
+    }
 }

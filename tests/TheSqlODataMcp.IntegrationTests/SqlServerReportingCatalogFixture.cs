@@ -24,6 +24,8 @@ internal sealed class SqlServerReportingCatalogFixture : IAsyncDisposable
         this.ownedContainer = ownedContainer;
     }
 
+    internal string MasterConnectionString => masterConnectionString;
+
     internal string CatalogConnectionString => new SqlConnectionStringBuilder(masterConnectionString)
     {
         InitialCatalog = DatabaseName,

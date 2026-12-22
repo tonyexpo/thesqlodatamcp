@@ -67,10 +67,27 @@ public static class McpEndpoints
                     statusCode: StatusCodes.Status413PayloadTooLarge);
             }
 
-            var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
-            if (limit is { IsReadOnly: false })
+            // Read the body here, within the cap, whether or not the client declared a length. The SDK would otherwise read it
+            // itself and report a body-size failure from the server as a JSON error (a 500); a bounded read has no such
+            // failure mode, and the SDK parses the same bytes from memory. JSON-RPC requests are small, so this is cheap.
+            if (HttpMethods.IsPost(context.Request.Method))
             {
-                limit.MaxRequestBodySize = maxBody;
+                var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+                if (limit is { IsReadOnly: false })
+                {
+                    limit.MaxRequestBodySize = maxBody;
+                }
+
+                var body = await ReadBoundedAsync(context.Request.Body, maxBody, context.RequestAborted).ConfigureAwait(false);
+                if (body is null)
+                {
+                    McpLog.RequestRefused(context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(LoggerCategory), "tooLarge");
+                    return Results.Json(
+                        new { jsonrpc = "2.0", id = (object?)null, error = new { code = -32600, message = "The request is too large." } },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+
+                context.Request.Body = body;
             }
 
             context.Response.Headers.CacheControl = "no-store";
@@ -79,5 +96,32 @@ public static class McpEndpoints
 
         group.MapMcp(options.Path).RequireAuthorization(options.AuthorizationPolicy);
         return endpoints;
+    }
+
+    /// <summary>Reads at most <paramref name="maxBytes"/> bytes; null when the body is larger (or the server's own cap fired first).</summary>
+    private static async Task<MemoryStream?> ReadBoundedAsync(Stream source, long maxBytes, CancellationToken cancellationToken)
+    {
+        var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        try
+        {
+            int read;
+            while ((read = await source.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                if (buffer.Length + read > maxBytes)
+                {
+                    return null;
+                }
+
+                buffer.Write(chunk, 0, read);
+            }
+        }
+        catch (BadHttpRequestException)
+        {
+            return null;
+        }
+
+        buffer.Position = 0;
+        return buffer;
     }
 }
