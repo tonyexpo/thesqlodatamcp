@@ -32,6 +32,8 @@ public sealed class GatewayOptions
 
     public McpSection Mcp { get; set; } = new();
 
+    public ODataSection OData { get; set; } = new();
+
     public FeaturesSection Features { get; set; } = new();
 }
 
@@ -140,6 +142,12 @@ public sealed class McpSection
     public List<string>? AllowedOrigins { get; set; } = [];
 }
 
+public sealed class ODataSection
+{
+    /// <summary>Rows per server-driven OData page (the adapter reads one extra row to detect the next page).</summary>
+    public int PageSize { get; set; } = 1_000;
+}
+
 public sealed class FeaturesSection
 {
     public bool Mcp { get; set; }
@@ -180,7 +188,8 @@ public sealed class GatewaySettings
         IReadOnlyList<IPNetwork> trustedNetworks,
         int forwardedHeaderLimit,
         McpOriginPolicy mcpOriginPolicy,
-        FeaturesSection features)
+        FeaturesSection features,
+        int oDataPageSize)
     {
         DataSource = dataSource;
         SourceConnectionString = sourceConnectionString;
@@ -204,6 +213,7 @@ public sealed class GatewaySettings
         ForwardedHeaderLimit = forwardedHeaderLimit;
         McpOriginPolicy = mcpOriginPolicy;
         Features = features;
+        ODataPageSize = oDataPageSize;
     }
 
     public SqlServerCatalogIntrospectionOptions DataSource { get; }
@@ -261,6 +271,8 @@ public sealed class GatewaySettings
 
     public FeaturesSection Features { get; }
 
+    public int ODataPageSize { get; }
+
     public static GatewaySettings Create(GatewayOptions options, string contentRoot)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -310,7 +322,8 @@ public sealed class GatewaySettings
             (options.Hosting.TrustedNetworks ?? []).Select(IPNetwork.Parse).ToArray(),
             options.Hosting.ForwardedHeaderLimit,
             new McpOriginPolicy((options.Mcp.AllowedOrigins ?? []).Select(origin => new Uri(origin, UriKind.Absolute))),
-            options.Features);
+            options.Features,
+            options.OData.PageSize);
     }
 
     private static string? ResolveOptionalPath(string contentRoot, string? path)

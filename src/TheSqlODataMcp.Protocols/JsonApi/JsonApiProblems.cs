@@ -87,7 +87,7 @@ public static class JsonApiProblems
     }
 
     /// <summary>JSON parser messages can quote a fragment of the request; the public message never does.</summary>
-    private static string Sanitize(CqmValidationError error) => error.Code switch
+    internal static string Sanitize(CqmValidationError error) => error.Code switch
     {
         CqmValidationErrorCodes.JsonInvalid when error.Message.Contains("malformed", StringComparison.OrdinalIgnoreCase) =>
             "The request body is not valid JSON.",

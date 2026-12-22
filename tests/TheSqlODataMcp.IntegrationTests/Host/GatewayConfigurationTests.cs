@@ -47,6 +47,56 @@ public sealed class GatewayConfigurationTests
             failure => failure.Contains("DataSource:IncludedSchemas", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-5")]
+    [InlineData("5000")]
+    [InlineData("10000")]
+    public void ODataPageSizeOutsideTheQueryBudgetFailsValidation(string pageSize)
+    {
+        var options = new GatewayOptions
+        {
+            DataSource = new DataSourceSection
+            {
+                ConnectionString = "Server=unused;Database=unused;User Id=user;Password=secret",
+                IncludedSchemas = ["dbo"],
+            },
+            ControlStore = new ControlStoreSection { ConnectionString = "Data Source=unused.db" },
+            Features = new FeaturesSection { OData = true },
+            OData = new ODataSection { PageSize = int.Parse(pageSize, System.Globalization.CultureInfo.InvariantCulture) },
+        };
+
+        var result = new GatewayOptionsValidator(AppContext.BaseDirectory).Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(
+            result.Failures ?? [],
+            failure => failure.Contains("OData:PageSize", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ODataPageSizeIsNotValidatedWhileTheAdapterIsOff()
+    {
+        var options = new GatewayOptions
+        {
+            DataSource = new DataSourceSection
+            {
+                ConnectionString = "Server=unused;Database=unused;User Id=user;Password=secret",
+                IncludedSchemas = ["dbo"],
+            },
+            ControlStore = new ControlStoreSection { ConnectionString = "Data Source=unused.db" },
+            Query = new QuerySection { MaxRows = 500, MaxPageSize = 400 },
+            OData = new ODataSection { PageSize = 1000 },
+        };
+
+        Assert.False(new GatewayOptionsValidator(AppContext.BaseDirectory).Validate(name: null, options).Failed);
+
+        options.Features = new FeaturesSection { OData = true };
+        var enabled = new GatewayOptionsValidator(AppContext.BaseDirectory).Validate(name: null, options);
+        Assert.True(enabled.Failed);
+        Assert.Contains(enabled.Failures ?? [], static failure => failure.Contains("OData:PageSize", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task UnknownConfigurationKeyFailsStartup()
     {

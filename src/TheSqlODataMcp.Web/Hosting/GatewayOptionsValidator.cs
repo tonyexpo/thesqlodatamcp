@@ -26,6 +26,7 @@ internal static class GatewayOptionsBinder
         options.Security = BindSection<SecuritySection>(configuration, "Security");
         options.Hosting = BindSection<HostingSection>(configuration, "Hosting");
         options.Mcp = BindSection<McpSection>(configuration, "Mcp");
+        options.OData = BindSection<ODataSection>(configuration, "OData");
         options.Features = BindSection<FeaturesSection>(configuration, "Features");
     }
 
@@ -79,6 +80,10 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
         ValidateSecurity(options.Security, errors);
         ValidateHosting(options.Hosting, errors);
         ValidateMcp(options.Mcp, errors);
+        if (options.Features.OData)
+        {
+            ValidateOData(options.OData, options.Query, errors);
+        }
 
         return errors.Count == 0
             ? ValidateOptionsResult.Success
@@ -389,6 +394,15 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
         else if (hosting.TrustForwardedHeaders)
         {
             errors.Add("Hosting:PublicBaseUrl is required when Hosting:TrustForwardedHeaders is enabled.");
+        }
+    }
+
+    private static void ValidateOData(ODataSection odata, QuerySection query, List<string> errors)
+    {
+        var ceiling = Math.Min(query.MaxPageSize, query.MaxRows) - 1;
+        if (odata.PageSize < 1 || odata.PageSize > ceiling)
+        {
+            errors.Add($"OData:PageSize must be between 1 and {Math.Max(ceiling, 1)} (below Query:MaxPageSize and Query:MaxRows, because the adapter reads one extra row).");
         }
     }
 

@@ -21,7 +21,7 @@ public sealed class ScaffoldConfigurationTests
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "appsettings.json")));
         var configuration = document.RootElement;
 
-        foreach (var section in new[] { "DataSource", "ControlStore", "Catalog", "Query", "OAuth", "Admin", "Hosting", "Mcp", "Features" })
+        foreach (var section in new[] { "DataSource", "ControlStore", "Catalog", "Query", "OAuth", "Admin", "Hosting", "Mcp", "OData", "Features" })
         {
             Assert.True(configuration.TryGetProperty(section, out _), $"Missing {section} configuration section.");
         }

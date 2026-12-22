@@ -15,15 +15,15 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:9px;bord
 td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{margin-top:22px;color:var(--muted);font-size:12px}
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}}@media(max-width:520px){.grid{grid-template-columns:1fr}.card,section{padding:15px}th,td{padding:7px 5px}}
 </style></head><body><main>
-<header><div class="topline"><div><div class="eyebrow">Read-only data gateway · updated 2026-12-21</div><h1>thesqlodatamcp</h1>
-<p class="muted">CQM / SQL Server engine, host, JSON API, OAuth and backoffice · MCP and OData planned · Milestone 4</p></div><span class="badge">M4 IMPLEMENTED · UAT PENDING</span></div>
+<header><div class="topline"><div><div class="eyebrow">Read-only data gateway · updated 2026-12-22</div><h1>thesqlodatamcp</h1>
+<p class="muted">CQM / SQL Server engine, host, JSON API, OAuth, backoffice, OData and MCP · Milestone 5</p></div><span class="badge">M5 IMPLEMENTED · UAT PENDING</span></div>
 <p><a href="status.md">status.md</a> · <a href="backlog.md">Backlog</a> · <a href="AI_DATA_GATEWAY_HANDOFF.md">Handoff</a> · <a href="architecture.md">Architecture</a> · <a href="decisions.md">Decisions</a> · <a href="qa-status.md">QA status</a> · <a href="changelog.md">Changelog</a></p></header>
 
 <div class="grid">
-<div class="card"><h2>Last work</h2><div class="metric warn">SQL-09…11</div><span class="muted">Security state, OAuth, backoffice on <code>claude/inspiring-cannon-x2874p</code> (<code>b3d191f</code>)</span></div>
-<div class="card"><h2>Tests</h2><div class="metric ok">718</div><span class="muted">Non-SQL tests; real SQL 16/16 (local SQL Server 2025)</span></div>
+<div class="card"><h2>Last work</h2><div class="metric warn">SQL-12…14</div><span class="muted">OData, MCP, equivalence and least privilege on <code>claude/inspiring-cannon-x2874p</code> (<code>a5afc5c</code>)</span></div>
+<div class="card"><h2>Tests</h2><div class="metric ok">909</div><span class="muted">Non-SQL tests; real SQL 18/18 (local SQL Server 2025)</span></div>
 <div class="card"><h2>Verification</h2><div class="metric ok">LOCAL GATES</div><span class="muted">GitHub Actions manual only (D-03)</span></div>
-<div class="card"><h2>Findings</h2><div class="metric ok">No P0/P1</div><span class="muted">M4 QA PASS_WITH_MINORS (3 rounds per checkpoint); P2/P3 deferred</span></div>
+<div class="card"><h2>Findings</h2><div class="metric ok">No P0/P1</div><span class="muted">M5 QA PASS_WITH_MINORS (round 1 one P1, fixed; round 2 clean); P2/P3 deferred</span></div>
 </div>
 
 <div class="split">
@@ -31,24 +31,25 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 <tr><td>0–1</td><td>Rebaseline, catalog foundation</td><td class="ok">DONE</td></tr>
 <tr><td>2</td><td>SQL-00 → 01a–d → 02a–d → 03–06</td><td class="ok">DONE</td></tr>
 <tr><td>3</td><td>SQL-07–08 host, JSON API</td><td class="ok">DONE (PR #10)</td></tr>
-<tr><td>4</td><td>SQL-09–11 OAuth, backoffice</td><td class="warn">DONE — UAT pending (awaiting merge)</td></tr>
-<tr><td>5</td><td>SQL-12–14 OData, MCP, equivalence</td><td>PLANNED</td></tr>
+<tr><td>4</td><td>SQL-09–11 OAuth, backoffice</td><td class="warn">DONE — UAT pending (merged, PR #11)</td></tr>
+<tr><td>5</td><td>SQL-12–14 OData, MCP, equivalence</td><td class="warn">DONE — UAT pending (awaiting merge)</td></tr>
 <tr><td>6</td><td>SQL-15–17 hardening, release</td><td>PLANNED</td></tr>
 </tbody></table></div></section>
 <section><h2>Your queue</h2><table><tbody>
-<tr><td>Milestone 4</td><td>SQL-09…11 DONE — QA PASS_WITH_MINORS; ADRs 0022–0025 are accepted by merging the delivery</td></tr>
-<tr><td>Decisions</td><td>Choose the second desktop MCP client (blocks SQL-13 acceptance only). Authorize Milestone 5 when ready.</td></tr>
-<tr><td>UAT</td><td>Milestone 4 checklist in the backlog: real OAuth client, <code>/admin</code> in a real browser, backoffice flows, restart and backup/restore</td></tr>
+<tr><td>Milestone 5</td><td>SQL-12…14 DONE — QA PASS_WITH_MINORS; ADRs 0026–0027 are accepted by merging the delivery</td></tr>
+<tr><td>Decisions</td><td>Choose the second desktop MCP client (blocks SQL-13 acceptance only). Authorize Milestone 6 when ready.</td></tr>
+<tr><td>UAT</td><td>Milestone 5: MCP Inspector and a second desktop client against <code>/mcp</code>, a real OData client (Excel/Power BI) against <code>/odata</code>, real OAuth tokens per resource, read-only production login. Milestone 4 checklist still open.</td></tr>
 </tbody></table></section>
 </div>
 
 <section><h2>Open findings</h2><div class="scroll" tabindex="0" role="region" aria-label="Open findings"><table><thead><tr><th>ID</th><th>Severity</th><th>Target</th><th>Summary</th></tr></thead><tbody>
-<tr><td>TS-01 wiring</td><td>P1</td><td>SQL-12/13</td><td>Closed for the JSON surface; OData and MCP remain</td></tr>
+<tr><td>M5-P2</td><td>P2</td><td>SQL-15</td><td>OData logs <code>execution.failed</code> as a rejection; temporal filter UTC conversion and MCP relationships untested</td></tr>
+<tr><td>M5-P3</td><td>P3</td><td>SQL-15</td><td>OData semantics notes, MCP schema/handler drift, corpus breadth, test-strength gaps</td></tr>
 <tr><td>M4-AUTH</td><td>P2/P3</td><td>SQL-12/15</td><td>Login limiter bucket behind untrusted proxy, cookie HTTPS enforcement, audit eviction by failed logins, CSP <code>form-action</code></td></tr>
 <tr><td>M4-OPS, M4-CAT</td><td>P2/P3</td><td>SQL-15</td><td>Two-step token revocation, partial-failure semantics, dashboard count, overlay marker on prune</td></tr>
 <tr><td>M4-TEST</td><td>P3</td><td>SQL-15</td><td>Test-strength gaps; backoffice browser behaviour is HTTP-level only (UAT)</td></tr>
-<tr><td>Q3-06/07/13</td><td>P3</td><td>SQL-13/16</td><td>Origin wiring, unknown config keys, startup UX</td></tr>
-<tr><td>Q4c-06, Q4c-12</td><td>P3</td><td>SQL-15/12</td><td>Kestrel body test, anonymous-by-omission guard</td></tr>
+<tr><td>Q3-07/13</td><td>P3</td><td>SQL-16</td><td>Unknown config keys, startup UX</td></tr>
+<tr><td>Q4c-06</td><td>P3</td><td>SQL-15</td><td>Kestrel body test</td></tr>
 <tr><td>QA8-04, Q2c-03, TS-08/09/10</td><td>P3</td><td>SQL-15</td><td>Hardening debt</td></tr>
 </tbody></table></div></section>
 <footer>Owner view of <a href="status.md">status.md</a>, which is the source of truth. History: <a href="changelog.md">changelog.md</a>.</footer>

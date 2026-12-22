@@ -8,6 +8,8 @@ using TheSqlODataMcp.Persistence.CatalogStore;
 using Microsoft.AspNetCore.Authentication;
 using TheSqlODataMcp.Core.Cqm;
 using TheSqlODataMcp.Protocols.JsonApi;
+using TheSqlODataMcp.Protocols.Mcp;
+using TheSqlODataMcp.Protocols.OData;
 using TheSqlODataMcp.SqlServer;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using TheSqlODataMcp.Persistence.Security;
@@ -93,6 +95,19 @@ public static class GatewayHostingExtensions
         services.AddAuthorizationBuilder()
             .AddPolicy(GatewayAccess.ApiPolicy, static policy => policy.RequireAuthenticatedUser());
         services.AddSingleton(provider => provider.GetRequiredService<GatewaySettings>().McpOriginPolicy);
+        services.AddSingleton(provider =>
+        {
+            var settings = provider.GetRequiredService<GatewaySettings>();
+            return new McpAdapterOptions
+            {
+                Limits = settings.QueryLimits.Structural,
+                QueryLimits = settings.QueryLimits,
+                AuthorizationPolicy = GatewayAccess.ApiPolicy,
+                IsOriginAllowed = settings.McpOriginPolicy.IsAllowed,
+                ODataEnabled = settings.Features.OData,
+            };
+        });
+        services.AddMcpAdapter();
         services.AddHostedService<ControlStoreInitializer>();
         services.AddHostedService<CatalogStartupService>();
 
@@ -150,6 +165,22 @@ public static class GatewayApiEndpoints
                 EnableQueryMethod = settings.Features.HttpQueryMethod,
                 AuthorizationPolicy = GatewayAccess.ApiPolicy,
             });
+        }
+
+        if (settings.Features.OData)
+        {
+            endpoints.MapOData(new ODataOptions
+            {
+                PageSize = settings.ODataPageSize,
+                QueryLimits = settings.QueryLimits,
+                AuthorizationPolicy = GatewayAccess.ApiPolicy,
+                PublicBaseUrl = settings.PublicBaseUrl,
+            });
+        }
+
+        if (settings.Features.Mcp)
+        {
+            endpoints.MapMcpAdapter(endpoints.ServiceProvider.GetRequiredService<McpAdapterOptions>());
         }
 
         return endpoints;
