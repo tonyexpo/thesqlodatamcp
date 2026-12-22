@@ -168,7 +168,7 @@ public sealed class ControlStoreRecoveryTests
                 || line.StartsWith("[Critical]", StringComparison.Ordinal)
                 || line.Contains("no such table", StringComparison.OrdinalIgnoreCase))
             .ToArray();
-        Assert.Empty(problems);
+        Assert.True(problems.Length == 0, string.Join(Environment.NewLine, problems) + Environment.NewLine + "--- log ---" + Environment.NewLine + string.Join(Environment.NewLine, host.Logs.Everything.Select(static line => line.Length > 240 ? line[..240] : line)));
     }
 
     [Fact]

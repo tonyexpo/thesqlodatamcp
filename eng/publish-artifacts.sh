@@ -25,10 +25,15 @@ if [[ -e "${out}" ]]; then
     echo "refusing to use ${out} as the output directory" >&2
     exit 2
   fi
-  if [[ -n "$(ls -A "${out}")" && ! -f "${out}/SHA256SUMS" && ! -d "${out}/stage" ]]; then
-    echo "${out} is not empty and is not a previous release output: choose an empty or new directory" >&2
-    exit 2
-  fi
+  while IFS= read -r entry; do
+    case "${entry}" in
+      SHA256SUMS | stage | thesqlodatamcp-*.tar.gz | thesqlodatamcp-*.zip) ;;
+      *)
+        echo "${out} holds '${entry}', which this script did not write: choose an empty or new directory" >&2
+        exit 2
+        ;;
+    esac
+  done < <(ls -A "${out}")
 fi
 rm -rf "${out}"
 mkdir -p "${out}/stage"
@@ -36,8 +41,8 @@ mkdir -p "${out}/stage"
 # The runtime notices of the packs the self-contained output actually bundles (version read from the published deps.json).
 runtime_notice() { # runtime_notice <stage> <rid> <NETCore|AspNetCore> <destination>
   local stage="$1" rid="$2" pack="$3" destination="$4" version file
-  version="$(grep -o "runtimepack.Microsoft.${pack}.App.Runtime.${rid}/[0-9][0-9A-Za-z.+-]*" "${stage}/TheSqlODataMcp.Web.deps.json" | head -n1 | sed 's#.*/##')"
-  file="${HOME}/.nuget/packages/microsoft.$(tr 'A-Z' 'a-z' <<<"${pack}").app.runtime.${rid}/${version}/THIRD-PARTY-NOTICES.TXT"
+  version="$(grep -o "runtimepack.Microsoft.${pack}.App.Runtime.${rid}/[0-9][0-9A-Za-z.+-]*" "${stage}/TheSqlODataMcp.Web.deps.json" | head -n1 | sed 's#.*/##' || true)"
+  file="${NUGET_PACKAGES:-${HOME}/.nuget/packages}/microsoft.$(tr 'A-Z' 'a-z' <<<"${pack}").app.runtime.${rid}/${version}/THIRD-PARTY-NOTICES.TXT"
   if [[ -z "${version}" || ! -f "${file}" ]]; then
     echo "runtime notices for ${pack} ${rid} not found (${file}): they must ship with the archive" >&2
     exit 1

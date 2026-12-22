@@ -39,6 +39,6 @@ entities:
 ---
 # Sample retail catalog
 
-This Markdown section is administrator documentation. It is stored with the catalog revision and shown in the
-backoffice, but it is never sent to AI clients and never becomes part of a tool description. The text a client
+This Markdown section is administrator documentation. It is stored with the catalog revision (the backoffice does not
+display it) and is never sent to AI clients and never becomes part of a tool description. The text a client
 may read is `publicGuide` in the header above.

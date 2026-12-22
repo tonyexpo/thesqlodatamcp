@@ -14,7 +14,9 @@ and the uploaded overlay, and the admin audit.
 
 `gateway.db.lock` is a runtime lock and is not backed up. Treat a backup that holds the store **and** the key file together
 as secret as the gateway itself: encrypt it at rest and restrict access. Keeping `Security:MasterKey` in a secret store and
-only the database in backups separates the two.
+only the database in backups separates the two. Generate a value with `openssl rand -base64 48`; a store that already
+holds state encrypted with `gateway.db.keys` can switch only to the **same** key (the file holds it base64-encoded), a
+fresh random value gives `security-key-mismatch`.
 
 ## Take a backup
 
@@ -55,7 +57,9 @@ missing simply authorize again; the catalog is rebuilt from the source and your 
    `gateway.db.keys` (or set `Security:MasterKey`). **Delete any `gateway.db-wal` and `gateway.db-shm` already in that
    directory** (restoring into a live data directory, a rollback, or a cold copy that you replace): a leftover log from
    the old database would be replayed onto the restored file. On Linux use owner-only permissions (`0600`; the gateway
-   tightens them at start); on Windows restrict the directory to the service account.
+   tightens them at start); on Windows restrict the directory to the service account. **Give the files to the service
+   account** (`chown thesqlodatamcp:thesqlodatamcp`): files restored as root cannot be opened by the service and readiness
+   stays `control-store-unavailable`.
 3. Use the **same `Hosting:PublicBaseUrl`**. Tokens are bound to the issuer URL; behind a new URL every client must
    authorize again.
 4. Start. `GET /health/ready` returns `200` once the store is migrated, the keys are loaded and the source is reachable.

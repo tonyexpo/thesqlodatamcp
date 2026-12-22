@@ -55,7 +55,7 @@ entities:
     exposed: false
 ---
 # Administrator notes
-Anything here is stored with the revision and shown in the backoffice. It is data: never parsed, never put into a tool
+Anything here is stored with the revision (the backoffice does not display it). It is data: never parsed, never put into a tool
 description or server instructions.
 ```
 

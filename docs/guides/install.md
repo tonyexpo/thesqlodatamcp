@@ -18,7 +18,7 @@ Choose one install path:
 | Path | Best for | Verified in development |
 | --- | --- | --- |
 | [Docker Compose](#docker-compose) | A Linux host with Docker | Compose file validated (`docker compose config`); image build and run **not** verified: no Docker daemon was available. Owner UAT. |
-| [Linux archive](#linux-archive-systemd) | A Linux host without containers | Clean install, restart, upgrade, restore and key-loss recovery against real SQL Server (`eng/smoke-artifact.sh`). |
+| [Linux archive](#linux-archive-systemd) | A Linux host without containers | Clean install, restart, same-version upgrade (the archive extracted twice), restore and key-loss recovery against real SQL Server (`eng/smoke-artifact.sh`). A version-to-version upgrade is owner UAT. |
 | [Windows archive](#windows-archive) | A Windows Server host | Archive builds and contains the Windows runtime; **not executed** in development. Owner UAT. |
 
 ## Docker Compose
@@ -86,9 +86,14 @@ The sample is for evaluation only: its SQL Server is not hardened and its data i
 
 5. Install the unit (`thesqlodatamcp.service` is in the archive), then `systemctl daemon-reload && systemctl enable --now thesqlodatamcp`.
    A configuration error exits with code 78 and the unit does not restart-loop on it: read `journalctl -u thesqlodatamcp`.
+   (Docker Compose has no per-exit-code rule: with `restart: unless-stopped` a bad configuration shows as `Restarting (78)` in
+   `docker compose ps`; read `docker compose logs gateway` for the message that names the setting.)
 
-Keep appsettings files free of secrets; the environment file is the secret store. `appsettings.Production.json` next to the
-binary works too (restrict it to the service account).
+On Linux the environment file (`0600`, root) is the secret store; keep the shipped `appsettings.json` free of secrets. On
+Windows, where there is no equivalent file, put the secrets in machine-level environment variables or in
+`appsettings.Production.json` restricted to the service account. `Catalog__BootstrapMarkdownPath` must name a file that
+exists: author your overlay first ([catalog authoring](catalog-authoring.md)) or point it at a copy of
+`sample/catalog-overlay.md` to try the gateway (the sample overlay only matches the sample's `sales` entities).
 
 ## Windows archive
 

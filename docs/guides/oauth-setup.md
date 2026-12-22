@@ -47,7 +47,9 @@ approved are removed after about 15 to 30 minutes, so approve promptly.
 | OData clients | Must be able to send `Authorization: Bearer <token>`. Excel Power Query and Power BI Desktop are owner UAT. Tools that can only use Azure AD or basic authentication cannot connect in v1 (external identity providers are post-v1). |
 | Scripts and BI tools using the JSON API | Complete the flow once, keep the refresh token in a secret store, refresh before the access token expires. |
 
-Quick manual test with the scripted client (needs the gateway running):
+Quick end-to-end test with the scripted client. It exists in the repository only (not in the archives), is written for the **sample**
+catalog (it expects `sales.Orders` and no `hr` entities) and it creates real approval tokens and clients in the store it talks to, so use
+it against a throwaway or sample deployment:
 
 ```bash
 python3 eng/smoke_client.py full --base https://gateway.example.com --admin-token "$ADMIN_BOOTSTRAP_TOKEN" --state ./state.json

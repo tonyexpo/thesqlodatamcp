@@ -37,7 +37,7 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
 USER $APP_UID
 EXPOSE 8080
 
-# Liveness only: a source outage makes /health/ready answer 503, which must not restart a healthy process.
+# Liveness only: /health/ready can be 503 while the gateway waits for its control store or source, which must not restart a healthy process.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/live HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
 

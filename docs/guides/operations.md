@@ -68,7 +68,7 @@ A first start on an empty directory logs no error-level entries; if you see one,
 | Endpoint | Use for |
 | --- | --- |
 | `GET /health/live` | Process liveness (container health check, systemd watchdog) |
-| `GET /health/ready` | Load balancer and monitoring: `200` serving, `503` with a `reason` otherwise. A source outage makes it `503` without a restart being useful. |
+| `GET /health/ready` | Load balancer and monitoring: `200` once startup finished, `503` with a `reason` while it has not or while the control store is unusable. It reflects **startup and control-store state, not a later SQL Server outage**: after startup a source outage shows as `503 execution.sourceUnavailable` on data calls (monitor those, or add your own SQL probe). |
 
 - **One instance per control store**, on a local disk. A second instance on the same store is refused (`control-store-in-use`).
 - Sizing is not benchmarked in v1. Start with 1 vCPU and 1 GiB (the container limit in `deploy/docker-compose.yml`) and watch

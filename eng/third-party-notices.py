@@ -9,6 +9,7 @@ metadata in each package's .nuspec in the local NuGet cache. Usage:
     python3 eng/third-party-notices.py --check    # exit 1 when the committed file is out of date
 """
 import json
+import os
 import pathlib
 import re
 import sys
@@ -17,7 +18,7 @@ import xml.etree.ElementTree as ET
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "src/TheSqlODataMcp.Web/obj/project.assets.json"
 OUTPUT = ROOT / "THIRD-PARTY-NOTICES.md"
-NUGET = pathlib.Path.home() / ".nuget/packages"
+NUGET = pathlib.Path(os.environ["NUGET_PACKAGES"]) if os.environ.get("NUGET_PACKAGES") else pathlib.Path.home() / ".nuget/packages"
 
 # Components that are not NuGet packages or whose package metadata does not carry the real terms.
 EXTRA = [

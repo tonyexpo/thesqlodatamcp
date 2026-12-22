@@ -28,6 +28,23 @@ public sealed class ControlStoreMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task MigrationLeavesTheStoreInWriteAheadLogModeBeforeAnyOtherWriterCanStart()
+    {
+        // The catalog startup and the key ring initialiser migrate side by side; whichever goes first must leave WAL on,
+        // otherwise two writers in rollback-journal mode answer "database is locked" at once (a first-start error log entry).
+        await using (var context = NewContext())
+        {
+            await ControlStoreMigration.MigrateAsync(context, Now, CancellationToken.None);
+        }
+
+        using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode;";
+        Assert.Equal("wal", Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
     public async Task AStaleLockRowDoesNotBlockMigration()
     {
         SeedLock(Now.AddMinutes(-10));

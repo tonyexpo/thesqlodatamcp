@@ -44,6 +44,7 @@ public static class ControlStoreMigration
             var pending = await dbContext.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false);
             if (!pending.Any())
             {
+                await SetWriteAheadLogAsync(dbContext, required: false, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -58,6 +59,11 @@ public static class ControlStoreMigration
 
             // Deliberately not cancellable once started: abandoning EF mid-migration would leave its lock row behind.
             await dbContext.Database.MigrateAsync(CancellationToken.None).ConfigureAwait(false);
+
+            // Write-ahead logging is set here, inside the gate and before any other component writes: the catalog startup and
+            // the key ring initialiser run side by side, and two writers that start in rollback-journal mode get an instant
+            // "database is locked" (and an error log entry on a clean first start) instead of waiting for each other.
+            await SetWriteAheadLogAsync(dbContext, required: false, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -73,7 +79,13 @@ public static class ControlStoreMigration
     /// itself, and the gateway pre-creates it to restrict its permissions, so the mode is set explicitly here.
     /// A backup of a live store must copy the <c>-wal</c>/<c>-shm</c> files with it (or use the SQLite backup API).
     /// </summary>
-    public static async Task EnableWriteAheadLogAsync(ControlStoreDbContext dbContext, CancellationToken cancellationToken)
+    public static Task EnableWriteAheadLogAsync(ControlStoreDbContext dbContext, CancellationToken cancellationToken) =>
+        SetWriteAheadLogAsync(dbContext, required: true, cancellationToken);
+
+    /// <param name="dbContext">The control store context.</param>
+    /// <param name="required">When false, a database that cannot use WAL (an in-memory one) is left as it is instead of failing.</param>
+    /// <param name="cancellationToken">Cancels the statement.</param>
+    private static async Task SetWriteAheadLogAsync(ControlStoreDbContext dbContext, bool required, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         var connection = dbContext.Database.GetDbConnection();
@@ -88,7 +100,7 @@ public static class ControlStoreMigration
             await using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA journal_mode=WAL;";
             var mode = Convert.ToString(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
-            if (!string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase))
+            if (required && !string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException("The control store could not be switched to write-ahead logging.");
             }

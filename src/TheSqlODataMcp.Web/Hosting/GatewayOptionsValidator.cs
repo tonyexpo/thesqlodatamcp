@@ -40,7 +40,7 @@ internal static class GatewayOptionsBinder
     internal static readonly string[] GatewaySections =
         ["DataSource", "ControlStore", "Catalog", "Query", "OAuth", "Admin", "Security", "Hosting", "Mcp", "OData", "Features"];
 
-    private static readonly string[] HostSections = ["Logging", "Kestrel", "Certificates", "HostFiltering"];
+    private static readonly string[] HostSections = ["Logging", "Kestrel", "Certificates", "HostFiltering", "Metrics"];
 
     private static void RejectUnknownSections(IConfiguration configuration)
     {

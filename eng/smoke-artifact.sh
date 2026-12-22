@@ -126,7 +126,10 @@ mkdir -p "${work}/dataC"
 cp -a "${work}/dataB/." "${work}/dataC/"
 mv "${work}/dataC/gateway.db.keys" "${work}/keys.saved"
 start "${work}/hostB" "${work}/dataC" "${work}/logC1.txt"
-sleep 8
+for _ in $(seq 1 60); do # the 503 appears once the listener is up; a cold start can take longer than a fixed sleep
+  [[ "$(ready_status)" == "503" ]] && break
+  sleep 1
+done
 body="$(curl -s --max-time 5 "${base}/health/ready" || true)"
 echo "ready answer without keys: ${body}"
 [[ "$(ready_status)" == "503" ]] || { echo "FAIL: readiness must be 503 without the key file" >&2; exit 1; }

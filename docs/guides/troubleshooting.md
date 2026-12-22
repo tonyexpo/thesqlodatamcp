@@ -46,10 +46,10 @@ keys are loaded, a catalog is active and the source is reachable (as the bootstr
 | `control-store-newer-than-binary` | The store was written by a newer gateway | Run the newer program, or restore a backup from this version ([upgrade](upgrade.md#roll-back)) |
 | `control-store-in-use` | Another process holds `<db>.lock` | Stop the other instance; this one becomes ready by itself |
 | `source-unavailable` | SQL Server is not reachable (network, DNS, firewall, server down) | Fix connectivity; it retries every `Catalog:RetrySeconds` |
-| `source-login-failed` | SQL Server rejected the login | Password, disabled login, wrong default database |
-| `source-permission-denied` | The login lacks `SELECT` (or metadata visibility) on an included schema | [Grant it](operations.md#read-only-sql-login) |
-| `catalog-missing` | There is no active catalog and `Catalog:BootstrapMode` does not allow creating one | Use a mode that imports (`ImportIfChanged`, `ImportIfEmpty`) and make the source reachable |
-| `catalog-invalid` | The catalog or overlay failed validation | Read the warnings in `/admin` → *Catalog*; fix the overlay; *Recover last valid revision* |
+| `source-login-failed` | SQL Server rejected the login (after 3 identical rejections the startup stops retrying) | Fix the password, login or default database, then **restart the gateway** (or run *Refresh technical catalog* in `/admin`) |
+| `source-permission-denied` | The login lacks `SELECT` (or metadata visibility) on an included schema; startup stops retrying after 3 rejections | [Grant it](operations.md#read-only-sql-login), then **restart** or *Refresh technical catalog* |
+| `catalog-missing` | There is no active catalog and `Catalog:BootstrapMode` does not allow creating one | Use a mode that imports (`ImportIfChanged`, `ImportIfEmpty`) and make the source reachable; startup does not retry this by itself, so **restart** |
+| `catalog-invalid` | The catalog or overlay failed validation | Read the warnings in `/admin` → *Catalog*; fix the overlay and **restart** (startup does not retry it by itself) or upload the corrected overlay; *Recover last valid revision* only helps when the active revision is corrupt |
 
 If `Admin:BootstrapToken` is set, the `/admin` dashboard has **Test source connection**: it introspects once and reports a result
 code only.
