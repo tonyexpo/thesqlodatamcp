@@ -3,6 +3,23 @@
 ## [Unreleased]
 
 ### Added
+- Milestone 6 / SQL-15 (2026-12-22, ADR 0028, code `8cfccdb`, delivery pending): hardening of the finished gateway. The control
+  store now fails closed: a database with encrypted state is never given new keys (`security-key-mismatch`, recovered without a
+  restart when the right key file returns), a database from a newer gateway is refused untouched, a second instance is refused by
+  `<db>.lock` in both the key initializer and the catalog startup (and becomes ready by itself when the first exits), and
+  `/health/ready` probes the store through a fresh connection (read, write lock) so a deleted, replaced, corrupt or read-only
+  file flips readiness. One error surface (`UseGatewayExceptionHandling`): generic `500`/`503` problem documents with a trace id,
+  no stack or provider text, request faults left to Kestrel. Load is bounded (`QueryAdmission` with a bounded queue, one overall
+  deadline, byte budget on every column, startup caps on permits × result budget). Source errors map to stable codes
+  (`execution.sourceSchemaChanged` only for a missing object or column). Logs: a floor holds framework categories at Warning
+  whatever the configuration says, bearer tokens are read only from the `Authorization` header, every failed backoffice sign-in
+  is logged. OAuth/admin: client-address rate keys (IPv6 `/64`), registration gate and prune, `SanitizeName`, bootstrap-token
+  entropy, cookie and CSP policy. YAML aliases and merge keys are refused. Supply chain: NuGet audit on restore with source
+  mapping, Dependabot, `eng/verify-supply-chain.sh`; YamlDotNet 18.1.2 clears NU1903. New `docs/security.md`.
+- SQL-15 QA: round 1 (`9a86868`) and round 2 (`5395602`) found no P0/P1; the confirmed P2s were fixed with regression tests and
+  the 5 + 5 surviving mutants are recorded. Closes TS-05/10, OD-SEC-01, T2-06, T2-10, Q2c-03 (`cqm.distinctOrderNotSelected`),
+  QA8-04 and REC-09. Gates on `8cfccdb`: 1,020 non-SQL, 3 fixture-static, 23/23 real SQL.
+
 - Milestone 5 (2026-12-22, SQL-12…14, ADRs 0026–0027, code `a5afc5c`): read-only OData 4.01 profile (runtime EDM from the
   exposed catalog, service document, CSDL `$metadata`, collection/key/`$count` routes, `$select $filter $orderby $top $skip
   $count`, server-driven paging with `@odata.nextLink`, published capability matrix in `docs/odata.md`, explicit 4xx/501 for
