@@ -154,8 +154,9 @@ None pending on its own; the HTTP surface is accepted together with the Mileston
 - Read `/odata` with a real OData client (Excel Power Query or Power BI Desktop): service document, `$metadata`, a
   collection with `$select/$filter/$orderby/$top`, paging through `@odata.nextLink`, and `$count`; compare the numbers with
   the JSON API for the same data. Confirm hidden entities never appear in any client.
-- With the real OAuth flow over HTTPS, authorize one OData client and one MCP client with a token for their own resource
-  and confirm the other resource refuses it (`/odata` vs `/mcp` audience).
+- With the real OAuth flow over HTTPS, authorize one OData client and one MCP client and confirm each works with its own
+  resource. The audience is the gateway as a whole (ADR 0024): a token for `/mcp` is accepted by `/odata` by design, and a
+  token naming a foreign resource is refused.
 - Confirm the SQL Server login used in production is `db_datareader` only (SQL-14 proves the gateway works and cannot
   write with such a login; provisioning it is the operator's step).
 
