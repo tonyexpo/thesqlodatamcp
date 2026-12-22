@@ -4,7 +4,8 @@
 #   docker compose up -d --build
 #   docker compose --profile sample up -d --build     # also starts a throwaway SQL Server with the sample database
 #
-# Run from this directory. See docs/guides/install.md.
+# The SAMPLE_* variables are only used by the sample profile (leave them empty otherwise; the sample refuses to start
+# without them). Run from this directory. See docs/guides/install.md.
 name: thesqlodatamcp
 
 services:
@@ -25,7 +26,8 @@ services:
       DataSource__ConnectionString: ${SOURCE_CONNECTION_STRING:?set SOURCE_CONNECTION_STRING in .env}
       DataSource__IncludedSchemas__0: sales
       DataSource__ExcludedObjects__0: sales.AuditLog
-      # The sample overlay ships in the image; mount your own file and point this at it for a real deployment.
+      # The sample overlay describes the sample's sales entities and ships in the image. For your own schemas mount your
+      # own overlay and point this at it (install guide); the sample overlay does not match any other schema.
       Catalog__BootstrapMarkdownPath: sample/catalog-overlay.md
       Features__JsonApi: "true"
       Features__OData: "true"
@@ -51,7 +53,7 @@ services:
     restart: unless-stopped
     environment:
       ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: ${SAMPLE_SA_PASSWORD:?set SAMPLE_SA_PASSWORD in .env}
+      MSSQL_SA_PASSWORD: ${SAMPLE_SA_PASSWORD:-}
     volumes:
       - sample-sql-data:/var/opt/mssql
     healthcheck:
@@ -69,8 +71,8 @@ services:
         condition: service_healthy
     restart: "no"
     environment:
-      SAMPLE_SA_PASSWORD: ${SAMPLE_SA_PASSWORD:?set SAMPLE_SA_PASSWORD in .env}
-      SAMPLE_READER_PASSWORD: ${SAMPLE_READER_PASSWORD:?set SAMPLE_READER_PASSWORD in .env}
+      SAMPLE_SA_PASSWORD: ${SAMPLE_SA_PASSWORD:-}
+      SAMPLE_READER_PASSWORD: ${SAMPLE_READER_PASSWORD:-}
     volumes:
       - ./sample/sample-database.sql:/sample/sample-database.sql:ro
       - ./sample/init-sample.sh:/sample/init-sample.sh:ro

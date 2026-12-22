@@ -17,7 +17,7 @@ public sealed partial class RepositoryHygieneTests
     [GeneratedRegex(@"-----BEGIN (RSA |EC |OPENSSH |ENCRYPTED |)PRIVATE KEY-----")]
     private static partial Regex PrivateKeyBlock();
 
-    [GeneratedRegex(@"(?i)(password|pwd)\s*=\s*(?!(\{|\$|<|test|\*{3}|\.\.\.|xxx|changeme|placeholder|your))[^;""'\s]{8,}")]
+    [GeneratedRegex(@"(?i)(password|pwd)[ \t]*=[ \t]*(?!(\{|\$|<|test|\*{3}|\.\.\.|xxx|change-?me|placeholder|your))[^;""'\s]{8,}")]
     private static partial Regex ConnectionStringPassword();
 
     [GeneratedRegex(@"(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abpr]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9]{32,})")]

@@ -16,7 +16,8 @@ WorkingDirectory=/opt/thesqlodatamcp
 EnvironmentFile=/etc/thesqlodatamcp/gateway.env
 Environment=ASPNETCORE_ENVIRONMENT=Production
 Environment=ASPNETCORE_URLS=http://127.0.0.1:8080
-Environment=ControlStore__ConnectionString=Data Source=/var/lib/thesqlodatamcp/gateway.db
+# Quoted as a whole: systemd splits an unquoted Environment= value at the space in "Data Source".
+Environment="ControlStore__ConnectionString=Data Source=/var/lib/thesqlodatamcp/gateway.db"
 ExecStart=/opt/thesqlodatamcp/TheSqlODataMcp.Web
 Restart=on-failure
 RestartSec=5

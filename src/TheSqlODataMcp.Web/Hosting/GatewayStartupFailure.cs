@@ -24,6 +24,10 @@ public static class GatewayStartupFailure
             case OptionsValidationException validation:
                 errors = [.. validation.Failures];
                 return true;
+            case InvalidDataException file when file.Message.StartsWith("Failed to load configuration from file", StringComparison.Ordinal):
+                // A configuration file that is not valid JSON: the outer message names the file; the inner parser message is not shown.
+                errors = [file.Message];
+                return true;
             default:
                 errors = [];
                 return false;

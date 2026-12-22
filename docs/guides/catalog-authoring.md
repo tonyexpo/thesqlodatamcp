@@ -77,7 +77,8 @@ Keep hidden object names out of `publicGuide`: the gateway cannot know they are 
 | `/admin` → *Catalog* → *Refresh technical catalog* | Re-introspect the database after a schema change; the new revision is validated before it replaces the active one. |
 
 A failed validation never replaces the active catalog. *Activate* on an older revision is the rollback; *Recover last valid
-revision* returns to the last good one after a bad start; *Export* downloads the active catalog as JSON; *Prune* keeps the
+revision* serves the newest stored revision that is still valid when the active one is corrupt or missing (it reports
+*nothing to recover* when the active revision is fine; to go back deliberately, activate an older revision); *Export* downloads the active catalog as JSON; *Prune* keeps the
 newest 20 revisions plus the active and the last valid one.
 
 ## Step 4 — check what a client sees

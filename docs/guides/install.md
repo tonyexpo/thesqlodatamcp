@@ -25,7 +25,7 @@ Choose one install path:
 
 ```bash
 cd deploy
-cp .env.example .env && chmod 600 .env     # fill in PUBLIC_BASE_URL, ADMIN_BOOTSTRAP_TOKEN, SOURCE_CONNECTION_STRING
+cp .env.example .env && chmod 600 .env     # fill in PUBLIC_BASE_URL, ADMIN_BOOTSTRAP_TOKEN, SOURCE_CONNECTION_STRING (leave SAMPLE_* empty)
 docker compose up -d --build
 docker compose ps                           # the gateway reports healthy once /health/live answers
 curl -s http://127.0.0.1:8080/health/ready
@@ -33,9 +33,15 @@ curl -s http://127.0.0.1:8080/health/ready
 
 What the Compose file does for you: runs the image as the unprivileged user with a read-only root file system and no
 capabilities, publishes the port on loopback only (the reverse proxy is the public side), keeps the control store in the
-`gateway-data` volume, and enables the JSON API, OData and MCP adapters. Edit the `DataSource__IncludedSchemas__N` and
-`DataSource__ExcludedObjects__N` lines to expose your own schemas, and mount your overlay
-(`./catalog/overlay.md:/catalog/overlay.md:ro`, `Catalog__BootstrapMarkdownPath=/catalog/overlay.md`).
+`gateway-data` volume, and enables the JSON API, OData and MCP adapters.
+
+**The Compose file ships configured for the sample** (`sales` schema, `sales.AuditLog` excluded, the sample overlay baked
+into the image). For your own database change **both** things, or the gateway stays not ready with `catalog-invalid`
+because the sample overlay names entities your schema does not have:
+
+1. edit the `DataSource__IncludedSchemas__N` / `DataSource__ExcludedObjects__N` lines to your schemas;
+2. mount your overlay and point the bootstrap path at it: add `./catalog/overlay.md:/catalog/overlay.md:ro` under
+   `volumes:` and set `Catalog__BootstrapMarkdownPath: /catalog/overlay.md` ([author it](catalog-authoring.md)).
 
 A bind-mounted data directory must be writable by the image user (`chown 1654 ./data` or the UID the image reports in
 `APP_UID`); a named volume needs nothing.
@@ -88,8 +94,11 @@ binary works too (restrict it to the service account).
 
 1. Extract `thesqlodatamcp-<version>-win-x64.zip` to `C:\thesqlodatamcp` and verify the SHA-256 against `SHA256SUMS`.
 2. Create `C:\thesqlodatamcp\data` and give the service account modify rights on it only.
-3. Set the same settings as machine-level environment variables for the service account (names as above) or in
-   `appsettings.Production.json` restricted with `icacls`.
+3. Set the same settings as the Linux list above (machine-level environment variables for the service account, or
+   `appsettings.Production.json` restricted with `icacls`), **plus the two that the Linux unit file provides**:
+   `ControlStore__ConnectionString=Data Source=C:\thesqlodatamcp\data\gateway.db` and
+   `ASPNETCORE_URLS=http://127.0.0.1:8080`. Without the control-store setting the gateway exits with code 78. Use
+   Windows paths for `Catalog__BootstrapMarkdownPath`.
 4. Run `thesqlodatamcp.cmd` once in a console to see the first start, then register it with a service wrapper that sets the
    working directory and environment (`install-service-example.ps1` documents the NSSM steps). The gateway is a console
    application: `sc.exe create` on the executable alone does not work.
@@ -128,6 +137,7 @@ location / {
 | `/admin` | the sign-in page (when `Admin:BootstrapToken` is set) |
 
 The first start creates `gateway.db`, its `-wal`/`-shm` files, `gateway.db.lock` and **`gateway.db.keys`** (the master key
-file, owner-only). Back all of them up together: [backup guide](backup-restore.md).
+file; on Linux the gateway makes it owner-only (`0600`), on Windows it keeps the permissions it inherits from the data
+directory, so restrict that directory to the service account as in step 2). Back all of them up together: [backup guide](backup-restore.md).
 
 Next: [connect a client](oauth-setup.md) and [author the catalog](catalog-authoring.md).

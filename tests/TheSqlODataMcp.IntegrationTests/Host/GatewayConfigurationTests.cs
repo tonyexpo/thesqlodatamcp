@@ -174,6 +174,8 @@ public sealed class GatewayConfigurationTests
     [InlineData("abababababababababababababababababab")]
     [InlineData("my-changeme-token-for-the-admin-surface")]
     [InlineData("Password-Password-Password-Password")]
+    [InlineData("<generate: openssl rand -base64 48>")]
+    [InlineData("<a-placeholder-copied-from-a-guide-0123456789>")]
     public async Task APredictableAdminTokenFailsStartupWithoutEchoingIt(string token)
     {
         var message = await CaptureStartupFailureAsync(settings => settings["Admin:BootstrapToken"] = token);
@@ -302,6 +304,25 @@ public sealed class GatewayConfigurationTests
         }
     }
 
+    [Theory]
+    [InlineData("Smtp__Host")]
+    [InlineData("Docker__Host")]
+    [InlineData("Quartz__Jobs__0")]
+    [InlineData("Proxy__Url")]
+    public async Task EnvironmentVariablesOfOtherProgramsAreNotMistakenForTypos(string name)
+    {
+        // CFG-01: a loose edit-distance threshold would reject unrelated sections that merely look a little like Mcp, Query or Admin.
+        Environment.SetEnvironmentVariable(name, "1");
+        try
+        {
+            Assert.Null(await CaptureStartupFailureAsync(static _ => { }));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(name, null);
+        }
+    }
+
     [Fact]
     public void ConfigurationFailuresAreReportedWithoutAStackTraceOrSecrets()
     {
@@ -325,10 +346,12 @@ public sealed class GatewayConfigurationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ARealProcessWithInvalidConfigurationExitsWithCode78AndPrintsNoStackTrace(bool misspelledSection)
+    [InlineData("range")]
+    [InlineData("typo")]
+    [InlineData("malformedFile")]
+    public async Task ARealProcessWithInvalidConfigurationExitsWithCode78AndPrintsNoStackTrace(string mode)
     {
+        var misspelledSection = mode == "typo";
         // The real entry point, in a child process: the pipeline is built and the host started exactly as for an operator.
         var runtimeConfig = Path.Combine(AppContext.BaseDirectory, "TheSqlODataMcp.IntegrationTests.runtimeconfig.json");
         var depsFile = Path.Combine(AppContext.BaseDirectory, "TheSqlODataMcp.IntegrationTests.deps.json");
@@ -353,11 +376,16 @@ public sealed class GatewayConfigurationTests
         start.Environment["DataSource__ConnectionString"] = "Server=unused;User Id=u;Password=never-printed-secret";
         start.Environment["DataSource__IncludedSchemas__0"] = "sales";
         start.Environment["ControlStore__ConnectionString"] = $"Data Source={directory.DatabasePath}";
+        if (mode == "malformedFile")
+        {
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(directory.DatabasePath)!, "appsettings.json"), "{ \"DataSource\": { not json");
+        }
+
         if (misspelledSection)
         {
             start.Environment["Hostng__PublicBaseUrl"] = "https://x.example";
         }
-        else
+        else if (mode == "range")
         {
             start.Environment["Query__DefaultPageSize"] = "999999";
         }
@@ -372,7 +400,15 @@ public sealed class GatewayConfigurationTests
 
             Assert.Equal(78, process.ExitCode);
             Assert.Contains("cannot start: the configuration is invalid", error, StringComparison.Ordinal);
-            Assert.Contains(misspelledSection ? "Unknown configuration section 'Hostng'" : "Query:DefaultPageSize", error, StringComparison.Ordinal);
+            Assert.Contains(
+                mode switch
+                {
+                    "typo" => "Unknown configuration section 'Hostng'",
+                    "malformedFile" => "Failed to load configuration from file",
+                    _ => "Query:DefaultPageSize",
+                },
+                error,
+                StringComparison.Ordinal);
             Assert.DoesNotContain("Unhandled exception", error + output, StringComparison.Ordinal);
             Assert.DoesNotContain("   at ", error + output, StringComparison.Ordinal);
             Assert.DoesNotContain("never-printed-secret", error + output, StringComparison.Ordinal);

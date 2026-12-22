@@ -85,7 +85,7 @@ A first start on an empty directory logs no error-level entries; if you see one,
 | SQL login password | Environment/secret store, in `DataSource__ConnectionString` |
 | `Admin:BootstrapToken` | Secret store; rotate by changing it and restarting (backoffice sessions end) |
 | Approval tokens | Shown once at creation; give them to the person, revoke when done |
-| Master key | `gateway.db.keys` (owner-only) or `Security:MasterKey` in the secret store |
+| Master key | `gateway.db.keys` (owner-only on Linux; on Windows protect the data directory) or `Security:MasterKey` in the secret store |
 
 ## Supply chain
 

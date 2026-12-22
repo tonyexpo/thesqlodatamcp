@@ -272,7 +272,7 @@ public static class JsonApiEndpoints
                 buffer.Write(chunk, 0, read);
             }
         }
-        catch (BadHttpRequestException)
+        catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
         {
             return BodyResult.Fail("request.tooLarge", $"The request body exceeds the {maxBytes:N0}-byte limit.");
         }

@@ -19,10 +19,31 @@ if [[ ! "${version}" =~ ^[0-9A-Za-z.+-]+$ ]]; then
   exit 2
 fi
 
+# The output directory is recreated: refuse one that holds anything but an earlier run of this script.
+if [[ -e "${out}" ]]; then
+  if [[ "${out}" == "/" || "${out}" == "${root}" || "${out}" == "${HOME}" ]]; then
+    echo "refusing to use ${out} as the output directory" >&2
+    exit 2
+  fi
+  if [[ -n "$(ls -A "${out}")" && ! -f "${out}/SHA256SUMS" && ! -d "${out}/stage" ]]; then
+    echo "${out} is not empty and is not a previous release output: choose an empty or new directory" >&2
+    exit 2
+  fi
+fi
 rm -rf "${out}"
 mkdir -p "${out}/stage"
 
-runtime_notices="$(ls ~/.nuget/packages/microsoft.netcore.app.runtime.linux-x64/*/THIRD-PARTY-NOTICES.TXT 2>/dev/null | sort | tail -n1 || true)"
+# The runtime notices of the packs the self-contained output actually bundles (version read from the published deps.json).
+runtime_notice() { # runtime_notice <stage> <rid> <NETCore|AspNetCore> <destination>
+  local stage="$1" rid="$2" pack="$3" destination="$4" version file
+  version="$(grep -o "runtimepack.Microsoft.${pack}.App.Runtime.${rid}/[0-9][0-9A-Za-z.+-]*" "${stage}/TheSqlODataMcp.Web.deps.json" | head -n1 | sed 's#.*/##')"
+  file="${HOME}/.nuget/packages/microsoft.$(tr 'A-Z' 'a-z' <<<"${pack}").app.runtime.${rid}/${version}/THIRD-PARTY-NOTICES.TXT"
+  if [[ -z "${version}" || ! -f "${file}" ]]; then
+    echo "runtime notices for ${pack} ${rid} not found (${file}): they must ship with the archive" >&2
+    exit 1
+  fi
+  cp "${file}" "${destination}"
+}
 
 for rid in "${rids[@]}"; do
   name="thesqlodatamcp-${version}-${rid}"
@@ -38,9 +59,8 @@ for rid in "${rids[@]}"; do
   cp -r docs/guides "${stage}/docs/guides"
   cp docs/security.md docs/odata.md docs/cqm.md "${stage}/docs/"
   cp LICENSE THIRD-PARTY-NOTICES.md "${stage}/"
-  if [[ -n "${runtime_notices}" ]]; then
-    cp "${runtime_notices}" "${stage}/DOTNET-RUNTIME-THIRD-PARTY-NOTICES.TXT"
-  fi
+  runtime_notice "${stage}" "${rid}" NETCore "${stage}/DOTNET-RUNTIME-THIRD-PARTY-NOTICES.TXT"
+  runtime_notice "${stage}" "${rid}" AspNetCore "${stage}/ASPNETCORE-RUNTIME-THIRD-PARTY-NOTICES.TXT"
 
   if [[ "${rid}" == win-* ]]; then
     cp deploy/windows/thesqlodatamcp.cmd "${stage}/"

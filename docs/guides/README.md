@@ -12,4 +12,7 @@ Operator guides for the v1 gateway. Each states what was verified and what only 
 | [Operations](operations.md) | provision the read-only SQL login, tune limits, read logs, size and monitor the process |
 | [Troubleshooting](troubleshooting.md) | start from a symptom, a readiness reason or an error code |
 
+Links into `deploy/`, `docs/decisions/` and the backlog resolve in the repository; the archives ship only the guides, the
+security model, the OData profile and the CQM document.
+
 Related: [security model](../security.md), [OData profile](../odata.md), [Canonical Query Model](../cqm.md).

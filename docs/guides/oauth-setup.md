@@ -2,7 +2,8 @@
 
 Every data route (`/mcp`, `/api/v1`, `/odata`) needs an OAuth 2.1 access token issued by the gateway itself. There is no
 user directory: **an administrator vouches for a client by giving the person connecting it an approval token.** The token
-never grants data access by itself; it authorizes one consent step.
+never grants data access by itself: it lets a person approve a client on the consent page. It is **reusable** (it can approve
+several clients and sessions) until it expires or is revoked, so give each person or tool its own token.
 
 ## Requirements
 
@@ -49,7 +50,7 @@ approved are removed after about 15 to 30 minutes, so approve promptly.
 Quick manual test with the scripted client (needs the gateway running):
 
 ```bash
-python3 eng/smoke_client.py full --base https://gateway.example.com --admin-token "$ADMIN_BOOTSTRAP_TOKEN" --state /tmp/state.json
+python3 eng/smoke_client.py full --base https://gateway.example.com --admin-token "$ADMIN_BOOTSTRAP_TOKEN" --state ./state.json
 ```
 
 ## Revoking access
@@ -67,8 +68,9 @@ In `/admin` → *OAuth*:
 Revocation takes effect on the next request and survives a restart ([what a restore keeps](backup-restore.md#what-a-restore-keeps)).
 
 Backoffice sessions last 30 minutes and cannot be extended (at most 10 at a time). An OAuth client that keeps refreshing
-stays signed in (the refresh token is single-use and lasts `OAuth:RefreshTokenLifetimeDays`); there is no absolute limit,
-so revoke the grant to end it.
+stays signed in (each refresh token is single-use and lasts `OAuth:RefreshTokenLifetimeDays`, and a new one is issued on
+every refresh); there is no absolute session limit. A session ends when its grant is revoked **or when the approval token
+that authorized it expires or is revoked**: the next refresh then fails with `invalid_grant`.
 
 ## Hardening checklist
 

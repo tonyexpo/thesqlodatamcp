@@ -83,7 +83,7 @@ code only.
 ## Logs
 
 Raising `Logging:LogLevel:Default` is safe; the log floor keeps framework categories at Warning. Look for the structured
-events: *Gateway is ready with catalog revision N*, *Control store is migrated…*, *Security store blocked: <reason>*,
+events: *Gateway is ready with catalog revision N*, *Control store is migrated…*, *The control store cannot start: <reason>. Fix the deployment …* (it retries by itself; the reason is the same string as in `/health/ready`),
 *Source …*. A first start on an empty directory logs no error-level entry.
 
 ## Still stuck

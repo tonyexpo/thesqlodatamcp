@@ -25,9 +25,10 @@ EXTRA = [
      "The SQLite database engine is in the public domain. It reaches the gateway through SQLitePCLRaw "
      "(`SQLitePCLRaw.lib.e_sqlite3`, Apache-2.0)."),
     (".NET runtime and ASP.NET Core shared framework", "MIT", "https://github.com/dotnet/runtime/blob/main/LICENSE.TXT",
-     "Self-contained artifacts bundle the .NET runtime; its own third-party notices are in the "
-     "`THIRD-PARTY-NOTICES.TXT` of the `Microsoft.NETCore.App.Runtime` package and are shipped next to this file as "
-     "`DOTNET-RUNTIME-THIRD-PARTY-NOTICES.TXT` in the release archives."),
+     "Self-contained artifacts bundle the .NET and ASP.NET Core runtimes; their own third-party notices are in the "
+     "`THIRD-PARTY-NOTICES.TXT` of the `Microsoft.NETCore.App.Runtime` and `Microsoft.AspNetCore.App.Runtime` packages "
+     "and are shipped next to this file as `DOTNET-RUNTIME-THIRD-PARTY-NOTICES.TXT` and "
+     "`ASPNETCORE-RUNTIME-THIRD-PARTY-NOTICES.TXT` in the release archives."),
 ]
 
 
@@ -87,7 +88,9 @@ def render():
         "",
         "thesqlodatamcp is licensed under the [Apache License 2.0](LICENSE). The release archives and container image also",
         "contain the third-party components below, each under its own license. The list is generated from the resolved",
-        "NuGet graph by `eng/third-party-notices.py`; a stale file fails `eng/verify-third-party-notices.sh`.",
+        "NuGet graph by `eng/third-party-notices.py`; a stale file fails `eng/verify-third-party-notices.sh`. The copyright column",
+        "is the line the package declares in its metadata (empty when it declares none); license terms are the SPDX license",
+        "named in each row, with the full text of packages that ship their own license file in appendix A.",
         "",
         "## Components that are not NuGet packages",
         "",
@@ -95,14 +98,15 @@ def render():
     for name, license_text, url, note in EXTRA:
         lines += [f"- **{name}** — {license_text} — <{url}>. {note}"]
     lines += ["", "## NuGet packages shipped in the published output", "",
-              "| Package | Version | License | Project |", "| --- | --- | --- | --- |"]
+              "| Package | Version | License | Copyright | Project |", "| --- | --- | --- | --- | --- |"]
     unknown = []
     for name, version in shipped_packages():
-        license_text, url, _ = metadata(name, version)
+        license_text, url, copyright_line = metadata(name, version)
         if license_text == "UNKNOWN":
             unknown.append(f"{name} {version}")
         link = f"<{url}>" if url else ""
-        lines.append(f"| {name} | {version} | {license_text} | {link} |")
+        copyright_cell = " ".join(copyright_line.split()).replace("|", "/")
+        lines.append(f"| {name} | {version} | {license_text} | {copyright_cell} | {link} |")
     lines.append("")
     if APPENDIX:
         lines += ["## Appendix A: license texts shipped inside packages", "",

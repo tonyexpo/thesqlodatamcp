@@ -133,10 +133,13 @@ INSERT INTO sales.AuditLog (AuditId, Actor, Action) VALUES (1, N'system', N'seed
 INSERT INTO hr.Salaries (EmployeeId, FullName, AnnualSalary) VALUES (1, N'Example Employee', 50000.00);
 GO
 
--- The gateway's database identity: SELECT on schema [sales] only. It cannot read [hr], write, or run DDL.
+-- The gateway's database identity: SELECT on schema [sales] except sales.AuditLog. It cannot read [hr], write, or run DDL.
 CREATE LOGIN [$(ReaderLogin)] WITH PASSWORD = N'$(ReaderPassword)', DEFAULT_DATABASE = [$(SampleDatabase)], CHECK_POLICY = ON;
 GO
 CREATE USER [$(ReaderLogin)] FOR LOGIN [$(ReaderLogin)];
 GO
 GRANT SELECT ON SCHEMA::sales TO [$(ReaderLogin)];
+GO
+-- The audit table is excluded in the gateway configuration; the database refuses it too, so the exclusion is not the only barrier.
+DENY SELECT ON sales.AuditLog TO [$(ReaderLogin)];
 GO

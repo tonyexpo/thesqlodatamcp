@@ -146,6 +146,7 @@ public sealed class SampleDeploymentSqlServerIntegrationTests
         foreach (var forbidden in new[]
         {
             "SELECT COUNT(*) FROM hr.Salaries",
+            "SELECT COUNT(*) FROM sales.AuditLog",
             "INSERT INTO sales.Customers (CustomerId, Name, CountryCode, Segment, CreatedOn) VALUES (999, N'x', 'IT', N'Retail', '2024-01-01')",
             "UPDATE sales.Orders SET Status = N'Cancelled'",
             "DELETE FROM sales.OrderLines",

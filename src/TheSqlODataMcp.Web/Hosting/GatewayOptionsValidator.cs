@@ -69,7 +69,8 @@ internal static class GatewayOptionsBinder
                 .Select(known => (known, distance: EditDistance(known.ToLowerInvariant(), child.Key.ToLowerInvariant())))
                 .OrderBy(static candidate => candidate.distance)
                 .First();
-            var nearMiss = suggestion.distance <= 3;
+            // Short names tolerate one edit, longer ones two: a loose threshold would reject unrelated variables of other programs.
+            var nearMiss = suggestion.distance <= (suggestion.known.Length >= 6 ? 2 : 1);
             if (!nearMiss && strictKeys is not null && !strictKeys.Contains(child.Key))
             {
                 continue;
@@ -432,7 +433,7 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
 
     private const int MinimumAdminTokenDistinctCharacters = 10;
 
-    private static readonly string[] WeakAdminTokenFragments = ["changeme", "change-me", "password", "passw0rd", "qwerty", "letmein"];
+    private static readonly string[] WeakAdminTokenFragments = ["changeme", "change-me", "password", "passw0rd", "qwerty", "letmein", "generate", "<", ">"];
 
     private static void ValidateAdmin(AdminSection admin, List<string> errors)
     {

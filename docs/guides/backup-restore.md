@@ -28,6 +28,20 @@ cp /var/lib/thesqlodatamcp/gateway.db.keys /backups/gateway-$(date +%F).db.keys
 No `sqlite3` binary? Python does the same: `sqlite3.connect(src).backup(sqlite3.connect(dst))`. This is the procedure
 `eng/smoke-artifact.sh` exercises (step 6).
 
+**Docker Compose:** the control store lives in the `gateway-data` volume (named `<project>_gateway-data`, here
+`thesqlodatamcp_gateway-data`) and the gateway image has no `sqlite3`, so take a **cold** copy with a throwaway container:
+
+```bash
+docker compose stop gateway
+docker run --rm -v thesqlodatamcp_gateway-data:/data:ro -v "$PWD/backups":/backup alpine \
+  sh -c 'cp -a /data/. /backup/gateway-data-$(date +%F)/'
+docker compose start gateway
+```
+
+To restore, stop the gateway, empty the volume's `gateway.db*` files, copy the backup back the same way (`cp -a` keeps the
+owner; a copy made another way needs `chown -R 1654:1654 /data`, the image user) and start it. The same cold copy works
+for moving the deployment to another Docker host.
+
 **Cold, with the gateway stopped:** copy `gateway.db`, `gateway.db-wal`, `gateway.db-shm` and the key file together.
 Never copy only `gateway.db` while the process runs.
 
@@ -37,8 +51,11 @@ missing simply authorize again; the catalog is rebuilt from the source and your 
 ## Restore, on this host or another
 
 1. Install the same or a **newer** version ([install](install.md)); a store written by a newer gateway is refused.
-2. Put the files in the data directory with the names the configuration expects: `gateway.db` and `gateway.db.keys`
-   (or set `Security:MasterKey`). Owner-only permissions (`0600`); the gateway tightens them at start.
+2. Stop the gateway. Put the files in the data directory with the names the configuration expects: `gateway.db` and
+   `gateway.db.keys` (or set `Security:MasterKey`). **Delete any `gateway.db-wal` and `gateway.db-shm` already in that
+   directory** (restoring into a live data directory, a rollback, or a cold copy that you replace): a leftover log from
+   the old database would be replayed onto the restored file. On Linux use owner-only permissions (`0600`; the gateway
+   tightens them at start); on Windows restrict the directory to the service account.
 3. Use the **same `Hosting:PublicBaseUrl`**. Tokens are bound to the issuer URL; behind a new URL every client must
    authorize again.
 4. Start. `GET /health/ready` returns `200` once the store is migrated, the keys are loaded and the source is reachable.

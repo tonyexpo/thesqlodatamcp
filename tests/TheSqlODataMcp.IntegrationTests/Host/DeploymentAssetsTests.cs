@@ -57,6 +57,39 @@ public sealed partial class DeploymentAssetsTests
         await AssertAcceptedAsync(settings);
     }
 
+    [GeneratedRegex("""^Environment=(?<rest>.*)$""")]
+    private static partial Regex SystemdEnvironmentLine();
+
+    [GeneratedRegex("""\s*(?:"(?<quoted>(?:[^"\\]|\\.)*)"|(?<bare>\S+))""")]
+    private static partial Regex SystemdWord();
+
+    [Fact]
+    public void TheSystemdUnitSetsEachEnvironmentVariableAsOneWellFormedAssignment()
+    {
+        // systemd splits Environment= on whitespace: a value with a space (a SQLite "Data Source=...") must be quoted as a whole,
+        // otherwise the variable is cut at the space and a stray one is created.
+        var unit = File.ReadAllLines(Path.Combine(RepositoryRoot(), "deploy", "systemd", "thesqlodatamcp.service"));
+        var variables = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in unit)
+        {
+            var match = SystemdEnvironmentLine().Match(line);
+            if (!match.Success)
+            {
+                continue;
+            }
+
+            var words = SystemdWord().Matches(match.Groups["rest"].Value).Select(static word => word.Groups["quoted"].Success ? word.Groups["quoted"].Value : word.Groups["bare"].Value).ToArray();
+            var word = Assert.Single(words);
+            var separator = word.IndexOf('=', StringComparison.Ordinal);
+            Assert.True(separator > 0, $"Not an assignment: {line}");
+            variables[word[..separator]] = word[(separator + 1)..];
+        }
+
+        Assert.Equal("Data Source=/var/lib/thesqlodatamcp/gateway.db", variables["ControlStore__ConnectionString"]);
+        Assert.Equal("Production", variables["ASPNETCORE_ENVIRONMENT"]);
+        Assert.DoesNotContain(variables.Keys, static key => key.Contains(' ', StringComparison.Ordinal) || key.StartsWith("Source", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void EveryVariableTheComposeFileReadsIsDocumentedInTheEnvironmentExample()
     {
