@@ -766,13 +766,14 @@ public sealed class ODataTests
         public static async Task<ODataFixture> StartAsync(
             bool authenticated = true,
             bool odata = true,
-            Action<Dictionary<string, string?>>? configure = null)
+            Action<Dictionary<string, string?>>? configure = null,
+            string? overlay = null)
         {
             var fixture = await JsonApiTests.ApiFixture.StartAsync(
                 authenticated,
                 jsonApi: false,
                 catalogOverride: Catalog(),
-                overlayText: Overlay,
+                overlayText: overlay ?? Overlay,
                 configure: settings =>
                 {
                     settings["Features:OData"] = odata ? "true" : "false";

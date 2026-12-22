@@ -201,6 +201,49 @@ public sealed partial class OAuthFlowTests
     }
 
     [Fact]
+    public async Task ARealOAuthTokenForTheMcpResourceDrivesAnMcpClientUntilItIsRevoked()
+    {
+        await using var fixture = await OAuthFixture.StartAsync(static settings => settings["Features:Mcp"] = "true");
+
+        // No token: the challenge points at the MCP resource metadata, so an MCP client can find the authorization server.
+        using var anonymous = await fixture.Client.PostAsync(
+            "/mcp",
+            new StringContent("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Contains($"resource_metadata=\"{Base}/.well-known/oauth-protected-resource/mcp\"", anonymous.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+
+        var clientId = await fixture.RegisterAsync();
+        var approval = await fixture.CreateApprovalTokenAsync();
+        var pkce = Pkce.Create();
+        var code = await fixture.AuthorizeAsync(clientId, pkce.Challenge, approval.Secret, resource: Base + "/mcp");
+        var tokens = await fixture.ExchangeAsync(clientId, code, pkce.Verifier, resource: Base + "/mcp");
+        var access = tokens.GetProperty("access_token").GetString()!;
+
+        using var authorized = new HttpClient(fixture.Host.Server.CreateHandler()) { BaseAddress = new Uri(Base) };
+        authorized.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access);
+        var transport = new ModelContextProtocol.Client.HttpClientTransport(
+            new ModelContextProtocol.Client.HttpClientTransportOptions { Endpoint = new Uri(Base + "/mcp"), TransportMode = ModelContextProtocol.Client.HttpTransportMode.StreamableHttp },
+            authorized,
+            loggerFactory: null,
+            ownsHttpClient: false);
+        await using (var client = await ModelContextProtocol.Client.McpClient.CreateAsync(transport))
+        {
+            Assert.Equal(7, (await client.ListToolsAsync()).Count);
+            var capabilities = await client.CallToolAsync("get_query_capabilities", new Dictionary<string, object?>());
+            Assert.True(capabilities.IsError != true);
+            Assert.Equal("1.0", capabilities.StructuredContent!.Value.GetProperty("cqmVersion").GetString());
+        }
+
+        // Revocation ends MCP access on the very next request.
+        using var revoke = await fixture.PostFormAsync("/connect/revocation", new() { ["client_id"] = clientId, ["token"] = access });
+        Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+        using var after = await authorized.PostAsync(
+            "/mcp",
+            new StringContent("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+    }
+
+    [Fact]
     public async Task AnAuthorizationCodeCannotBeReplayedAndTheReplayRevokesItsTokens()
     {
         await using var fixture = await OAuthFixture.StartAsync();
