@@ -3,6 +3,18 @@
 ## [Unreleased]
 
 ### Added
+- Milestone 5 (2026-12-22, SQL-12…14, ADRs 0026–0027, code `a5afc5c`): read-only OData 4.01 profile (runtime EDM from the
+  exposed catalog, service document, CSDL `$metadata`, collection/key/`$count` routes, `$select $filter $orderby $top $skip
+  $count`, server-driven paging with `@odata.nextLink`, published capability matrix in `docs/odata.md`, explicit 4xx/501 for
+  everything else); MCP Streamable HTTP adapter on the official SDK (stateless, seven tools with strict input and output
+  schemas, structured content plus text, errors as `isError` results, Origin policy and body cap before the SDK, Markdown
+  only as data); cross-adapter equivalence corpus (JSON POST/QUERY, MCP, OData) over real SQL Server and a least-privilege
+  proof with a throwaway `db_datareader` login (writes, DDL, EXEC and privilege statements fail; table fingerprints
+  unchanged). Closes TS-01 wiring, Q3-06 and Q4c-12 (guard over every routed endpoint with all adapters on).
+- M5 QA: round 1 found one P1 (a bare Boolean `$filter` produced invalid T-SQL), fixed with regression tests together with
+  n-ary and/or flattening, `$count` content negotiation, TimeOfDay precision, the JSON structural budgets applied to
+  OData queries and OData page-size validation only when the adapter is on. Round 2 PASS_WITH_MINORS. Gates: 909 non-SQL,
+  3 fixture-static, 18/18 real SQL; P2/P3 remainders are in the backlog.
 - Milestone 4 (2026-12-21, SQL-09…11, ADRs 0023–0025, code `b3d191f`): control-store security state (master key and
   HKDF purpose keys, AES-256-GCM `SecretBox`, encrypted signing and Data Protection keys, hashed approval tokens, bounded
   admin audit, WAL and stale-lock-safe migration, file permissions); standalone OAuth with OpenIddict (authorize, token,

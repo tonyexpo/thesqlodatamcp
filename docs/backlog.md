@@ -85,9 +85,9 @@ identifier ever built from request text. **No host code (SQL-07+) starts before 
 
 | Step | Depends on | Deliverable and acceptance | Effort |
 | --- | --- | --- | --- |
-| **SQL-12** | SQL-04, 06, 08, 10 | OData v1: runtime EDM, service document/CSDL, tables and keyed views, key/collection routes, select/filter/orderby/top/skip/count, server paging; published capability matrix; unsupported features fail explicitly. Accept: real OData client results match JSON CQM; hidden objects absent; Power BI tested where practical. | L |
-| **SQL-13** | SQL-06, 08, 10 | MCP Streamable HTTP: `get_reporting_guide`, `search_catalog`, `describe_entities`, `get_query_capabilities`, `query_data`, `aggregate_data`, `validate_query`; strict schemas and structured content; Markdown returned inertly. Accept: initialize/list/call/errors, auth/Origin denial, reconnect/restart, real OAuth MCP client + Inspector. | L |
-| **SQL-14** | SQL-08, 10, 12, 13 | Cross-adapter equivalence corpus (JSON POST/QUERY, MCP, OData) and least-privilege proof with a database account that cannot write. | M |
+| **SQL-12** `DONE — UAT pending` | SQL-04, 06, 08, 10 | OData v1: runtime EDM, service document/CSDL, tables and keyed views, key/collection routes, select/filter/orderby/top/skip/count, server paging; published capability matrix; unsupported features fail explicitly. Accept: real OData client results match JSON CQM; hidden objects absent; Power BI tested where practical. | L |
+| **SQL-13** `DONE — UAT pending` | SQL-06, 08, 10 | MCP Streamable HTTP: `get_reporting_guide`, `search_catalog`, `describe_entities`, `get_query_capabilities`, `query_data`, `aggregate_data`, `validate_query`; strict schemas and structured content; Markdown returned inertly. Accept: initialize/list/call/errors, auth/Origin denial, reconnect/restart, real OAuth MCP client + Inspector. | L |
+| **SQL-14** `DONE` | SQL-08, 10, 12, 13 | Cross-adapter equivalence corpus (JSON POST/QUERY, MCP, OData) and least-privilege proof with a database account that cannot write. | M |
 
 ## Milestone 6 — Hardening and v1 release
 
@@ -146,9 +146,18 @@ None pending on its own; the HTTP surface is accepted together with the Mileston
   the control-store file and key file are not world-readable on the real host. Rehearse backup/restore of the
   SQLite file together with the master key.
 
-## UAT — Milestone 5 (planned)
+## UAT — Milestone 5 (owner)
 
-- Choose the second desktop MCP client required by ADR 0017 item 3 (blocks SQL-13 acceptance).
+- Choose the second desktop MCP client required by ADR 0017 item 3 (blocks SQL-13 acceptance only), connect it to
+  `/mcp` through the OAuth flow and run `search_catalog`, `describe_entities` and a `query_data` call.
+- Connect the MCP Inspector to `/mcp` (initialize, list tools, call each tool, an invalid-argument call, a denied Origin).
+- Read `/odata` with a real OData client (Excel Power Query or Power BI Desktop): service document, `$metadata`, a
+  collection with `$select/$filter/$orderby/$top`, paging through `@odata.nextLink`, and `$count`; compare the numbers with
+  the JSON API for the same data. Confirm hidden entities never appear in any client.
+- With the real OAuth flow over HTTPS, authorize one OData client and one MCP client with a token for their own resource
+  and confirm the other resource refuses it (`/odata` vs `/mcp` audience).
+- Confirm the SQL Server login used in production is `db_datareader` only (SQL-14 proves the gateway works and cannot
+  write with such a login; provisioning it is the operator's step).
 
 ## Done
 
@@ -163,6 +172,7 @@ None pending on its own; the HTTP surface is accepted together with the Mileston
 | QA0 2026-11-30 | Phase A′ + SQL-01c independently reviewed on `d51c117`: PASS_WITH_MINORS, no P0/P1; 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized. |
 | S0–S4 2026-12-02 | SQL-00 support-matrix ADR; SQL-01a/01b exposure filters and diagnostics; SQL-01d public guide; SQL-02a–02d snapshot binding and limits. Local gates: 412 non-SQL, 3 fixture-static, 4/4 real SQL; QA8-01/02/05 and Q1-01…06 closed. Q1 verdict PASS_WITH_MINORS. |
 | S5–S8 2026-12-02 | SQL-03 normalization/typing/capabilities; SQL-04 analytical shape and explicit joins; SQL-05 parameterized SQL compiler; SQL-06 execution, limits and compact envelope. Local gates: 433 non-SQL, 3 fixture-static, 6/6 real SQL; Q2 FAIL, Q2b FAIL, Q2c PASS_WITH_MINORS on `352f0e5`. |
+| Milestone 5 2026-12-22 | SQL-12 OData v1 adapter (ADR 0026, `docs/odata.md`), SQL-13 MCP Streamable HTTP adapter (ADR 0027), SQL-14 cross-adapter equivalence corpus and least-privilege proof. TS-01 wiring, Q3-06 and Q4c-12 closed. Local gates on `a5afc5c`: 909 non-SQL, 3 fixture-static, 18/18 real SQL; QA round 1 `ea33f0c` CHANGES_REQUIRED (one P1), round 2 PASS_WITH_MINORS. |
 | NU1903, SQL-05 P1s, SQL-08 2026-12-21 | Transitive `Microsoft.Bcl.Cryptography` pin (10.0.16) clears the audit failure; the SQL compiler shares equal literal parameters and emits escaped `LIKE` and anchored `dateTrunc` with statement/parameter/pattern size caps; `IQueryEngine`, deny-by-default `GatewayApi` policy, atomic catalog snapshot, `GET /api/v1/catalog[/entities/{name}]`, `POST`/`QUERY /api/v1/query[/validate]`, Problem Details (ADR 0022); Q3-05 closed. Local gates: 531 non-SQL, 3 fixture-static, 11/11 real SQL; Q4 FAIL, Q4b FAIL, Q4c PASS_WITH_MINORS on `83b12f4`. |
 | SQL-07 2026-12-02 | Runnable ASP.NET host: validated configuration, SQLite migration, last-active bootstrap, overlay import, introspection, atomic activation, exposed catalog, live/ready endpoints and the TS-06 trust boundary. Local gates: 478 non-SQL (10 consecutive runs), 3 fixture-static, 7/7 real SQL; Q3 FAIL, Q3b PASS_WITH_MINORS on `91d628e` (ADR 0021). |
 
@@ -170,25 +180,21 @@ None pending on its own; the HTTP surface is accepted together with the Mileston
 
 Open deferred findings only, under the step that must handle them first: ID · severity · origin · SHA · description.
 
-- **SQL-12/13:** TS-01 wiring · P1 · QA 2026-11-02 · `dbe98fb` · JSON surface done in SQL-08; wire `CatalogReadView`/`ICatalogSnapshot`
-  into the OData and MCP surfaces (boundary already enforced by SQL-01c).
 - **SQL-15:** TS-08/09/10 · P3 · QA 2026-11-02 · `dbe98fb` · ordinal hash policy, dotted identifiers, supply-chain
   automation — triaged design debt, reopen only on real evidence.
-- **SQL-13:** Q3-06 · P3 · Q3 2026-12-02 · `bace3d4` · wire the tested `McpOriginPolicy` into the MCP endpoint.
 - **SQL-16:** Q3-07, Q3-13 · P3 · Q3 2026-12-02 · `bace3d4` · reject unknown top-level configuration sections and
   replace the unhandled options exception with a clean operator-facing startup error.
 - **SQL-15:** QA8-04 · P3 · QA0 2026-11-30 · `d51c117` · ADR 0016's lock wording is stale; the implementation uses
   a per-thread schema. Correct during hardening.
 - **SQL-15:** Q2c-03 · P3 · Q2c 2026-12-02 · `352f0e5` · DISTINCT with an explicit order key on a non-selected column
   reaches SQL Server and fails generically; return a stable `cqm.*` validation error.
-- **SQL-12:** Q4c-12 · P3 · Q4c · `83b12f4` · guard test or `FallbackPolicy` so a new adapter cannot be anonymous by omission.
 - **SQL-15:** Q4c-06 · P3 · Q4c · `83b12f4` · Kestrel-bound test for undeclared-length request bodies.
-- **SQL-12 (accepted limits from SQL-08 QA rounds):** `Accept` `q=0` exclusions, typed NULL literal always `NVarChar`,
+- **SQL-15 (accepted limits from SQL-08 QA rounds; re-deferred from SQL-12 — Milestone 5 did not touch them):** `Accept` `q=0` exclusions, typed NULL literal always `NVarChar`,
   `Accept-Query` missing on framework 401/405/500, every `BadHttpRequestException` mapped to 413, no admission control for
   validate/body parsing, `IsIntegerExpression` syntactic only, `LIKE` patterns from non-literals not capped,
   `Query:DefaultPageSize` unused (page is required), `AdmissionWaitSeconds` not configurable, HEAD/OPTIONS/trailing-slash
   tests, shallow `CatalogBoundaryTests`.
-- **SQL-12/15:** M4 security P2 · M4 QA `da19c3d`/`b3d191f` · login rate limit shares one bucket per proxy when forwarded
+- **SQL-15 (re-deferred from SQL-12/15):** M4 security P2 · M4 QA `da19c3d`/`b3d191f` · login rate limit shares one bucket per proxy when forwarded
   headers are untrusted (AUTH-1); the admin cookie follows the request scheme with no HTTPS enforcement (AUTH-2);
   anonymous failed logins are audited and can evict the 10,000-event history (AUTH-R2-01); CSP lacks `form-action 'self'`
   (AUTH-R3-01).
@@ -205,6 +211,17 @@ Open deferred findings only, under the step that must handle them first: ID · s
 - **SQL-15:** M4 test-strength P3 · hidden-field HTML encoding is not pinned (mutation `Hidden()`); CSRF on overlay upload,
   declared Content-Length 413 and the 14 MiB cap, failed-login audit leakage, the 30 s timeout, the brute-force window
   and `Retry-After`, and some provider-message-leak assertions are loose (TA-01…03, TA-05…08, T3, T6–T13).
-- **SQL-12:** DCR starvation (bounded registrations can be exhausted by an anonymous caller), `SanitizeName` U+3164,
+- **SQL-15 (re-deferred from SQL-12):** DCR starvation (bounded registrations can be exhausted by an anonymous caller), `SanitizeName` U+3164,
   no body cap beyond Kestrel's on authorize/token POST, key-file hygiene, fresh migration lock row under one minute —
   accepted v1 limits from checkpoint 1; reopen on evidence.
+
+- **SQL-15 (M5 QA, `a5afc5c`):**
+  - OD-SEC-01 · P2 · SQL-12 round 2 · `a5afc5c` · `execution.failed` is mapped to 400 and logged as an Information rejection (`ODataLog.QueryRejected`); only 5xx reach `QueryFailed` (the Q4c-05 pattern for OData).
+  - T2-06 · P2 · SQL-12 round 2 · `a5afc5c` · UTC conversion and offset preservation of temporal `$filter` literals are not asserted at CQM level or on real SQL (only `Z` literals); mutation `UtcDateTime`→`DateTime` survives.
+  - T2-10 · P2 · SQL-13 round 2 · `a5afc5c` · `describe_entities` relationships (and relationships to hidden targets) and the `relationship` match of `search_catalog` are never exercised over MCP or against the output schema.
+- **SQL-15 (M5 QA P3, `a5afc5c`):**
+  - OData semantics: `concat` null as empty string (documented); `@alias` refused with 501 (documented); `<Set>Type` is not seeded into the property-name set (OD-R2-03); `$format` on service document and `$metadata` is 400 (OD-R2-04, documented); `odata.metadata=full` accepted by `$format` but not by `Accept` (T3-15); the last reachable page ends one row before the `Query:MaxRows` budget (OD-03, documented); name stability under collisions (OD-05); `length()` trailing spaces (OD-06, documented); CSDL `Precision` for temporal types (OD-07).
+  - OData configuration and logging: the `OData:PageSize` message when `MaxPageSize` or `MaxRows` is 1 (OD-SEC-03); engine messages are echoed verbatim and the leak test asserts nothing about leakage (OD-SEC-02).
+  - MCP: lone surrogates surface as `server.error` (MCP-R1-01); the byte limit is stricter over MCP than over JSON (MCP-R1-02); handler stricter than the advertised schema for `5.0`/`1e1`, whitespace-only text and code points (MCP-R2-01); `McpOriginPolicy` accepts Origin values with path/query/userinfo (MCP-R2-02).
+  - Equivalence corpus: no join, `distinct`, empty page, `includeTotalCount=false` case over real SQL (EQ-R2-01); error-equivalence comment overstated (EQ-R2-02); normalization hides scale/zone differences, fingerprint covers 7 of 12 tables, login cleanup (H4–H7); the executor enforces read-only only through the operator-provisioned principal (DOC-R2-02, documented design).
+  - Test strength: MCP byte-limit test passes for another reason (T2-01); deep-filter test only reaches the 414 guard (T2-02); provider-text and `400 or 501` loose assertions (T2-03, T2-04); most 501 capability-matrix rows, `div`, guid/string/date keys, `Time`/`DateTimeOffset`/`Int64`/NaN wire values, `$top=0` and `$count=false`, the OData 500 path and several skip reasons are untested (T2-05, T2-07…09, T2-12, T3-19); no OAuth test for `/odata` (T2-11); weak method, schema-evaluation, ordering, inertness and no-argument-tool assertions (T3-13, 14, 16, 17, 18); `Q4c-12` guard is only run with the JSON adapter on in the SQL-08 test (the M5 guard covers all adapters); the production `RawTarget` branch is not exercised under TestServer (T-12).

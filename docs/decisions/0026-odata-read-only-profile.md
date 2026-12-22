@@ -67,7 +67,8 @@ that store local times are displayed with a `Z` they do not carry.
   properties and `*`; `Set(key)` accepts `$select` only; `Set/$count` accepts `$filter` only. Duplicated system options,
   unknown `$` options and a request target over 8,192 bytes are refused (400/414); `$expand`, `$search`, `$apply`,
   `$compute`, `$levels`, `$skiptoken`, `$id`, `$deltatoken` and unknown functions are **501** with a stable code. Custom
-  and `@alias` parameters are passed to the parser unchanged.
+  query parameters are passed to the parser unchanged; an `@alias` used in `$filter`/`$orderby` is refused with 501
+  (`odata.unsupportedFilter`). `concat` follows SQL `CONCAT` (NULL as empty string), as the shared CQM compiler does.
 - `$filter` supports `eq ne gt ge lt le and or not`, `in`, `add sub mul div mod`, unary minus, `null` comparison,
   `contains startswith endswith length tolower toupper trim concat substring year month day round floor ceiling`.
   A bare Boolean property or literal used as a condition (`$filter=Active`, `not Active`, `Active and …`) is spelled

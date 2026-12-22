@@ -18,7 +18,7 @@ Enable it with `Features:OData=true`; every route requires an OAuth access token
 | Collection `GET Set` | yes | server-driven paging, deterministic key order |
 | Entity by key `Set(1)`, `Set(A=1,B='x')` | yes | parentheses syntax; slash-key syntax no |
 | `Set/$count` | yes | `text/plain`, honours `$filter` |
-| Property value, `$value`, `$ref`, `$entity`, `$batch` | no | 501 |
+| Property value, `$value`, `$ref`, `$entity`, `$batch` | no | 501 on `GET`; any non-`GET` method is 405 first |
 | Navigation properties, `$expand` | no | v2; 501 |
 | Writes (`POST`, `PUT`, `PATCH`, `DELETE`) | never | 405 `Allow: GET` |
 | Actions, functions, singletons, enums, spatial | no | |
@@ -32,10 +32,10 @@ Enable it with `Features:OData=true`; every route requires an OAuth access token
 | `$orderby` | yes | any supported expression; the key is appended as tie-breaker |
 | `$top`, `$skip` | yes | bounded by `Query:MaxRows` (offset + limit) |
 | `$count=true` | yes | `@odata.count`, a separate controlled count query |
-| `$format=json` | yes | other formats 406 |
+| `$format=json` | data requests only | other formats 406; on the service document and `$metadata` it is 400 `odata.invalidQueryOption`; `odata.metadata=full` is accepted by `$format` but refused (406) in `Accept` |
 | `$skiptoken` | no | links use `$skip`; 501 |
 | `$search`, `$apply`, `$compute`, `$levels`, `$id`, `$deltatoken` | no | v3 candidates; 501 |
-| Parameter aliases `@p` | yes | resolved by the parser |
+| Parameter aliases `@p` | no | 501 `odata.unsupportedFilter` (v2 candidate) |
 
 ## `$filter`
 
@@ -51,7 +51,7 @@ Enable it with `Features:OData=true`; every route requires an OAuth access token
 
 A bare Boolean property is a valid condition (`$filter=Active`, `not Active`). Comparisons follow SQL three-valued logic: a
 NULL operand is neither equal nor unequal, so `x ne 5` and `not (x eq 5)` do not return rows where `x` is NULL; test NULL
-explicitly with `x eq null` / `x ne null`. `length` ignores trailing spaces. Long `and`/`or` chains are fine (up to 100 terms).
+explicitly with `x eq null` / `x ne null`. `length` ignores trailing spaces. `concat` is SQL `CONCAT`: a NULL argument counts as an empty string instead of making the result NULL (identical over JSON, MCP and OData). Long `and`/`or` chains are fine (up to 100 terms).
 
 String matching (`contains`, `startswith`, `endswith`) follows the source column's collation and matches `%`, `_` and `[`
 literally. Operand types follow the CQM type rules, not OData promotion (a `Date` column is not comparable to a

@@ -50,8 +50,19 @@ Protocol syntax never reaches the provider directly. Every request becomes a ver
   reachable source. Transient failures retry; invalid configuration or catalogs stay not-ready without a hot loop.
 - Forwarded headers are default-deny: when trust is disabled the middleware processes no header at all, because an
   empty ASP.NET Core trust list means "trust every peer"; when enabled only the configured proxies/networks are trusted.
-- MCP uses Streamable HTTP and the supported official .NET SDK selected at implementation time.
-- OData exposes an explicitly limited read-only 4.01 profile with a release-by-release capability matrix.
+- SQL-12 adds the OData adapter in `Protocols/OData` (ADR 0026): an ODL EDM model built per catalog revision from
+  `ICatalogSnapshot` (tables, plus views that carry an overlay `odata.key`), `$metadata`/service document, collection,
+  key and `$count` routes under one `GatewayApi` handler at `/odata/{**path}`. Every request becomes one CQM query that is
+  round-tripped through the CQM serializer and strict parser (the same structural budgets as the JSON API) before it runs
+  through `IQueryEngine`; read-only methods only, server-driven paging with a `limit+1` probe row. Published capability
+  matrix: [odata.md](odata.md).
+- SQL-13 adds the MCP adapter in `Protocols/Mcp` (ADR 0027) on the official `ModelContextProtocol.AspNetCore` SDK:
+  stateless Streamable HTTP at `/mcp`, seven tools with strict input/output schemas, an endpoint filter that applies the
+  Origin policy and the body cap before the SDK reads anything, and `GatewayApi` authorization. Tool descriptions and
+  server instructions are static; Markdown from the catalog is only ever returned as tool data.
+- `Features:JsonApi|OData|Mcp` switch the adapters on; the host registers them unconditionally and maps only the enabled
+  ones. A reflection guard test enumerates every routed endpoint and fails if one outside the reviewed anonymous list
+  (health, OAuth protocol routes) lacks authorization (closes Q4c-12).
 - JSON and HTTP `QUERY`/`POST` share the same CQM handler.
 - GraphQL is post-v1 and must also translate to CQM.
 
