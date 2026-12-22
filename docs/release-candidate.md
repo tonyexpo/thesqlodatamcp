@@ -20,7 +20,9 @@ Related: [release notes](release-notes.md), [capabilities](capabilities.md), [cl
 
 Only `docs/security.md`, `docs/odata.md`, `docs/cqm.md`, `docs/capabilities.md`, `docs/release-notes.md` and the guides are
 shipped in the archives. Commits after the frozen commit that touch only other documents (this record, `status.md`,
-`qa-status.md`, `changelog.md`, `backlog.md`) do not change the archives.
+`qa-status.md`, `changelog.md`, `backlog.md`) leave the recorded archives unchanged. The build embeds the source revision in
+the assemblies, so a rebuild at a different commit (a merge commit, a tag) gives different bytes and different hashes: publish
+the archives recorded here, or rebuild from the tagged commit and record the new hashes before release.
 
 ## Suites run on a clean clone of the frozen commit
 

@@ -5,7 +5,7 @@ reading the open points at the end of this page. Capabilities and limits are in 
 evidence behind each claim is in [release-candidate.md](release-candidate.md).
 
 Links to decisions, the backlog, status and QA pages resolve in the source repository; an archive ships only the guides, the
-security model, the OData profile, the CQM document, this page and the release notes.
+security model, the OData profile, the CQM document, the capability reference and this page.
 
 ## What it is
 

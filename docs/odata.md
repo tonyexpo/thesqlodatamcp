@@ -4,6 +4,8 @@ The gateway is a **read-only** data service; it does not claim complete OData. T
 matrix for the v1 profile ([ADR 0026](decisions/0026-odata-read-only-profile.md)). Anything marked *no* answers an explicit
 error (501 with a stable `code`, or 405 for writes), never a partial or silently different result.
 
+> Links to decisions, the backlog, status and QA pages resolve in the source repository, not in a release archive.
+
 Enable it with `Features:OData=true`; every route requires an OAuth access token (resource `…/odata`).
 
 ## Service surface

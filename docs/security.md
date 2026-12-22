@@ -4,6 +4,8 @@ This is the threat model of handoff §20 for the v1 gateway, with the control th
 pins it. It describes verified behaviour; anything not enforced is listed under *Known limits*. The decision record is
 [ADR 0028](decisions/0028-hardening-recovery-and-supply-chain.md).
 
+> Links to decisions, the backlog, status and QA pages resolve in the source repository, not in a release archive.
+
 ## Trust boundaries
 
 | Boundary | Trusted side | Untrusted side | Control |
