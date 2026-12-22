@@ -5,7 +5,7 @@
 #
 # version defaults to 0.0.0-local; output defaults to artifacts/release. The archives hold the published application
 # (the .NET runtime is bundled, nothing to install except OS libraries: see docs/guides/install.md), launcher scripts, the
-# sample deployment, the guides, LICENSE and THIRD-PARTY-NOTICES. Needs network access to nuget.org on the first run.
+# sample deployment, the guides, the capability and release-notes pages, LICENSE and THIRD-PARTY-NOTICES. Needs network access to nuget.org on the first run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$(pwd)"
@@ -62,7 +62,7 @@ for rid in "${rids[@]}"; do
   cp -r deploy/sample "${stage}/sample"
   mkdir -p "${stage}/docs"
   cp -r docs/guides "${stage}/docs/guides"
-  cp docs/security.md docs/odata.md docs/cqm.md "${stage}/docs/"
+  cp docs/security.md docs/odata.md docs/cqm.md docs/capabilities.md docs/release-notes.md "${stage}/docs/"
   cp LICENSE THIRD-PARTY-NOTICES.md "${stage}/"
   runtime_notice "${stage}" "${rid}" NETCore "${stage}/DOTNET-RUNTIME-THIRD-PARTY-NOTICES.TXT"
   runtime_notice "${stage}" "${rid}" AspNetCore "${stage}/ASPNETCORE-RUNTIME-THIRD-PARTY-NOTICES.TXT"

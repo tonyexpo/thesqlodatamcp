@@ -1,0 +1,65 @@
+# Release candidate record — v1.0.0-rc.1
+
+The record of what the release candidate is, what ran against it and what only the owner can still judge. It describes
+verified behaviour only. The owner decides the tag and the release; nothing was tagged, signed or published.
+
+Related: [release notes](release-notes.md), [capabilities](capabilities.md), [client and security matrix](client-security-matrix.md),
+[status](status.md), [QA status](qa-status.md).
+
+## Identity
+
+| Item | Value |
+| --- | --- |
+| Version | `1.0.0-rc.1` (archive names `thesqlodatamcp-1.0.0-rc.1-linux-x64.tar.gz` and `…-win-x64.zip`) |
+| Frozen source commit | RC_COMMIT |
+| Branch | `claude/inspiring-cannon-x2874p` (Milestone 6 delivery) |
+| SDK and runtime | .NET SDK 10.0.116 (`global.json` 10.0.110 `latestPatch`), self-contained runtime bundled in the archives |
+| Linux archive SHA-256 | RC_LINUX_SHA |
+| Windows archive SHA-256 | RC_WIN_SHA |
+| Reproducibility | RC_REPRO |
+
+Only `docs/security.md`, `docs/odata.md`, `docs/cqm.md`, `docs/capabilities.md`, `docs/release-notes.md` and the guides are
+shipped in the archives. Commits after the frozen commit that touch only other documents (this record, `status.md`,
+`qa-status.md`, `changelog.md`, `backlog.md`) do not change the archives.
+
+## Suites run on a clean clone of the frozen commit
+
+RC_SUITES
+
+GitHub Actions is manual-only (decision D-03) and was not run: the local gates above are the evidence.
+
+## Handoff §29 crosswalk
+
+Verdicts: **EVIDENCED** — an automated test or script fails if the behaviour breaks and nothing remains for the owner;
+**PARTIAL** — the automated evidence is complete as far as the development environment allows and a named owner check
+remains. The backlog acceptance asked for every row to be evidenced; the rows below are evidenced to that extent and the
+rest is listed as owner UAT, not claimed.
+
+| # | User outcome | Verdict | Automated evidence | Remains for the owner |
+| --- | --- | --- | --- | --- |
+| 1 | Download release/container | PARTIAL | `eng/publish-artifacts.sh` builds both archives deterministically; `eng/smoke-artifact.sh` installs the extracted Linux archive on a clean directory and drives it on real Kestrel against real SQL Server; `DeploymentAssetsTests` pin the image, Compose, environment file and systemd unit | Build and run the Docker image and Compose sample (no Docker daemon was available); download from the published location; Windows archive |
+| 2 | Configure SQL Server + persistent SQLite | PARTIAL | `SampleDeploymentSqlServerIntegrationTests` (sample database, overlay and configuration under the read-only login), `SecurityStoreHostTests` (key file, restart, restore), `GatewayConfigurationTests` (strict configuration, exit code 78), smoke restore into a second directory | A real second host, a Docker volume, the owner's own SQL Server and read-only login |
+| 3 | Import optional Markdown/YAML | EVIDENCED | `SemanticOverlayImporterTests` (front matter, YAML + Markdown, unknown keys, malformed), `CatalogMergerTests` (no overlay), `GatewayHostStartupTests` (no overlay, front-matter file, separate YAML + Markdown pair through configuration, invalid file keeps the last revision), `CatalogBootstrapCoordinatorTests`, `CatalogAdministrationTests`, `CatalogPipelineIntegrationTests` (real SQL) | Authoring an overlay for the owner's own database ([catalog authoring guide](guides/catalog-authoring.md)) |
+| 4 | Start the app | EVIDENCED | `GatewayHostStartupTests` (liveness while blocked, readiness reasons, outage retry, invalid bootstrap), `ControlStoreRecoveryTests`, `SqlServerSourceFailureIntegrationTests` (real SQL: wrong password, missing database, unreachable server), real-process exit code 78 test, artifact smoke | Docker image, Windows archive and service wrapper start |
+| 5 | Authorize a real MCP client via OAuth | PARTIAL | `OAuthFlowTests` (full code + PKCE flow without a test auth handler, discovery metadata, negative paths, an SDK MCP client driven by a real OAuth token until revocation), `eng/smoke_client.py` against the real Linux artifact | A real desktop MCP client and MCP Inspector doing their own discovery, registration and consent, over HTTPS (the second desktop client is still the owner's choice, ADR 0017 item 3) |
+| 6 | Discover/inspect the catalog | EVIDENCED | `CatalogReadViewTests`, `CatalogBoundaryTests`, `McpTests` (search, describe: types, keys, relationships), `JsonApiTests` (catalog routes), `ODataTests` (service document and metadata), real-SQL `SqlServerCatalogExposureIntegrationTests` | A first-time reader's walk through a real client |
+| 7 | Entity and analytical queries without SQL | EVIDENCED | `SqlServerQueryExecutionIntegrationTests`, `SqlServerVocabularyIntegrationTests` (golden values, escaped text matching, hostile text literals leave the source unchanged), `JsonApiSqlServerIntegrationTests`, `SqlServerQueryCompilerTests` (one parameterized `SELECT`, hostile literal absent from the SQL) | — |
+| 8 | Equivalent base OData | PARTIAL | `CrossAdapterEquivalenceSqlServerIntegrationTests` (shared corpus over JSON `POST`, `QUERY`, MCP and OData on real SQL), `ODataSqlServerIntegrationTests`, `ODataTests` (Microsoft OData library reads metadata, collection, entity, errors), `ODataFilterSemanticsTests` | Excel Power Query and Power BI Desktop against `/odata` ([odata.md](odata.md) lists them as owner UAT). The corpus has 9 OData-expressible cases |
+| 9 | JSON `QUERY` or `POST` | EVIDENCED | `JsonApiTests.PostAndQueryShareOneHandlerAndReturnTheCompactEnvelope`, `MethodsAreRestrictedAndQueryCanBeSwitchedOff`, the equivalence corpus on real SQL | `QUERY` through the owner's own proxy or client library; `POST` is always available |
+| 10 | Revoke a client in the backoffice | PARTIAL | `AdminBackofficeTests` (revoking an authorization, client, session, approval token or deleting a client denies the next request), `OAuthFlowTests.EveryAdministrativeRevocationEndsAccessOnTheNextRequest`, `RevocationSurvivesARestartOfTheHost`, smoke (revocation, then a restart) | `/admin` in a real browser; a real client seeing its next request denied. No single test combines the backoffice route with a restart (the two halves are tested separately on the same store) |
+| 11 | Restart without losing OAuth/catalog | PARTIAL | `OAuthFlowTests` (tokens, codes and refresh tokens survive a restart), `SecurityStoreHostTests`, `AdminBackofficeTests.AnUploadedOverlaySurvivesARestartAndNeverReExposesWhatWasHidden`, artifact smoke phases for restart, same-version upgrade, restore with and without the key file, online backup | Docker volume restart, version-to-version upgrade, restore on a second host |
+| 12 | Source cannot write; docs accurate | PARTIAL | Real-SQL `EveryAdapterAnswersTheCorpusIdenticallyAndTheGatewayAccountCannotWrite` (the login is `db_datareader` only, eleven write or DDL statements are refused, the data fingerprint is unchanged after every adapter ran), the sample deployment test, the documentation-consistency tests and the link check; adversarial QA rounds on SQL-14 to SQL-17 | That the owner's production login is `db_datareader` only; the owner's first-timer read of the guides |
+| 13 | Unsupported OData explicit; real clients | PARTIAL | `ODataTests.EverythingOutsideTheV1ProfileFailsExplicitlyWithAStatusAndCode` (about 30 routes, status and code), write methods `405`, content negotiation `406`, capability matrix in [odata.md](odata.md) | Interoperability logs from a real OData client (none yet) |
+| 14 | Windows/Linux downloads work | PARTIAL | Linux: artifact smoke on the frozen archive. Windows: archive built, hashed and checked statically only | A Windows run and the service wrapper; a Linux run on a second distribution |
+
+The client matrix and the threat-by-threat security matrix are in [client-security-matrix.md](client-security-matrix.md).
+
+## Owner decisions and checks before a final release
+
+| Item | Needed from the owner |
+| --- | --- |
+| Tag and release | Approve (or not) tagging `v1.0.0-rc.1` and publishing the archives |
+| Licence review | Decide with counsel whether `Microsoft.Identity.Client.NativeInterop` may be redistributed in the archives and image (see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)) |
+| Acceptance tests | Run the Milestone 4, 5 and 6 UAT checklists in [backlog.md](backlog.md) and report problems; they become fix steps |
+| Second desktop MCP client | Choose the client required by ADR 0017 item 3 |
+| Findings | Review the deferred P2/P3 list in [qa-status.md](qa-status.md); each has a reason and a trigger for reopening |

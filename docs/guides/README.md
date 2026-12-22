@@ -13,6 +13,6 @@ Operator guides for the v1 gateway. Each states what was verified and what only 
 | [Troubleshooting](troubleshooting.md) | start from a symptom, a readiness reason or an error code |
 
 Links into `deploy/`, `docs/decisions/` and the backlog resolve in the repository; the archives ship only the guides, the
-security model, the OData profile and the CQM document.
+security model, the OData profile, the CQM document, the capability reference and the release notes.
 
 Related: [security model](../security.md), [OData profile](../odata.md), [Canonical Query Model](../cqm.md).
