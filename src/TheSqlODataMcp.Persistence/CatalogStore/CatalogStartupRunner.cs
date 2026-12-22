@@ -21,6 +21,12 @@ public enum CatalogStartupOutcome
     /// <summary>The configured source could not be introspected. Transient: retry.</summary>
     RetrySource,
 
+    /// <summary>
+    /// The source refused the gateway identity (failed login, missing permission). Permanent until an operator fixes it:
+    /// readiness reports an actionable reason and does not retry in a hot loop (Q3-03); the admin refresh recovers.
+    /// </summary>
+    SourceRejected,
+
     /// <summary>No revision is active and the mode is Disabled. Permanent until an operator changes it.</summary>
     CatalogMissing,
 
@@ -49,8 +55,6 @@ public sealed record CatalogStartupResult(
 /// </summary>
 public sealed class CatalogStartupRunner
 {
-    private const long MaxMarkdownBytes = 8L * 1024 * 1024;
-    private const long MaxYamlBytes = 4L * 1024 * 1024;
     private const int MaxReportedErrorCodes = 3;
 
     private readonly ControlStoreDbContext dbContext;
@@ -75,7 +79,7 @@ public sealed class CatalogStartupRunner
     {
         try
         {
-            await dbContext.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+            await ControlStoreMigration.MigrateAsync(dbContext, now, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsControlStoreFailure(exception))
         {
@@ -105,20 +109,26 @@ public sealed class CatalogStartupRunner
         {
             technicalCatalog = await source.IntrospectAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (CatalogSourceUnavailableException)
+        catch (CatalogSourceUnavailableException exception)
         {
-            return Failure(CatalogStartupOutcome.RetrySource, "source.unavailable");
+            return exception.IsPermanent
+                ? Failure(CatalogStartupOutcome.SourceRejected, exception.Code)
+                : Failure(CatalogStartupOutcome.RetrySource, CatalogSourceUnavailableException.UnavailableCode);
         }
 
         SemanticOverlay? overlay;
         string[] overlayErrors;
         try
         {
-            (overlay, overlayErrors) = await LoadOverlayAsync(technicalCatalog, cancellationToken).ConfigureAwait(false);
+            (overlay, overlayErrors) = await BootstrapOverlayLoader.LoadEffectiveAsync(dbContext, inputs, technicalCatalog, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return RejectCandidate(active, ["catalog.bootstrapUnreadable"]);
+        }
+        catch (Exception exception) when (IsControlStoreFailure(exception))
+        {
+            return Failure(CatalogStartupOutcome.RetryControlStore, "control-store.unavailable");
         }
 
         if (overlayErrors.Length > 0)
@@ -145,6 +155,24 @@ public sealed class CatalogStartupRunner
             return Failure(CatalogStartupOutcome.RetryControlStore, "control-store.unavailable");
         }
 
+        // A revision the startup built with an uploaded overlay is logged with it, so a later rollback to it keeps that overlay.
+        if (outcome.Candidate is { Succeeded: true } built && outcome.Active is { } activated && activated.Id == built.Id
+            && (active is null || active.Id != built.Id))
+        {
+            try
+            {
+                var uploaded = await OverlaySourceLog.NewestEffectiveAsync(dbContext, cancellationToken).ConfigureAwait(false);
+                if (uploaded is not null)
+                {
+                    await OverlaySourceLog.RecordAsync(dbContext, built.Id, uploaded, now, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (Exception exception) when (IsControlStoreFailure(exception))
+            {
+                return Failure(CatalogStartupOutcome.RetryControlStore, "control-store.unavailable");
+            }
+        }
+
         if (outcome.Candidate is { Succeeded: false } failed)
         {
             return RejectCandidate(active, Describe(failed));
@@ -154,49 +182,6 @@ public sealed class CatalogStartupRunner
         return selected is null
             ? Failure(CatalogStartupOutcome.CatalogMissing, "catalog.missing")
             : Serve(selected, []);
-    }
-
-    private async Task<(SemanticOverlay? Overlay, string[] Errors)> LoadOverlayAsync(
-        TechnicalCatalog technicalCatalog,
-        CancellationToken cancellationToken)
-    {
-        if (inputs.BootstrapYamlPath is not null)
-        {
-            var yaml = await ReadBoundedAsync(inputs.BootstrapYamlPath, MaxYamlBytes, cancellationToken).ConfigureAwait(false);
-            if (yaml is null)
-            {
-                return (null, ["catalog.bootstrapFileTooLarge"]);
-            }
-
-            var markdown = inputs.BootstrapMarkdownPath is null
-                ? string.Empty
-                : await ReadBoundedAsync(inputs.BootstrapMarkdownPath, MaxMarkdownBytes, cancellationToken).ConfigureAwait(false);
-            if (markdown is null)
-            {
-                return (null, ["catalog.bootstrapFileTooLarge"]);
-            }
-
-            var import = SemanticOverlayImporter.ImportYamlAndMarkdown(yaml, markdown, technicalCatalog);
-            return import.Succeeded
-                ? (import.Overlay, [])
-                : (null, Describe(import));
-        }
-
-        if (inputs.BootstrapMarkdownPath is not null)
-        {
-            var markdown = await ReadBoundedAsync(inputs.BootstrapMarkdownPath, MaxMarkdownBytes, cancellationToken).ConfigureAwait(false);
-            if (markdown is null)
-            {
-                return (null, ["catalog.bootstrapFileTooLarge"]);
-            }
-
-            var import = SemanticOverlayImporter.ImportMarkdownWithFrontMatter(markdown, technicalCatalog);
-            return import.Succeeded
-                ? (import.Overlay, [])
-                : (null, Describe(import));
-        }
-
-        return (null, []);
     }
 
     private static CatalogStartupResult Serve(StoredCatalogRevision stored, IReadOnlyList<string> warnings)
@@ -243,9 +228,6 @@ public sealed class CatalogStartupRunner
     private static CatalogStartupResult Failure(CatalogStartupOutcome outcome, string errorCode) =>
         new(outcome, null, null, null, 0, [], [errorCode]);
 
-    private static string[] Describe(SemanticOverlayImportResult result) =>
-        result.Errors.Take(MaxReportedErrorCodes).Select(static error => error.Code).ToArray();
-
     private static string[] Describe(StoredCatalogRevision failed)
     {
         try
@@ -261,18 +243,23 @@ public sealed class CatalogStartupRunner
         }
     }
 
-    private static async Task<string?> ReadBoundedAsync(string path, long maxBytes, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether a failure belongs to the control store (so startup retries) rather than to the catalog itself. EF wraps
+    /// the provider exception (for example SQLite "database is locked" while another writer holds the file) in a
+    /// <see cref="DbUpdateException"/>, so the whole exception chain is inspected.
+    /// </summary>
+    public static bool IsControlStoreFailure(Exception exception)
     {
-        var info = new FileInfo(path);
-        if (!info.Exists || info.Length > maxBytes)
+        for (var current = exception; current is not null; current = current.InnerException)
         {
-            return null;
+            if (current is DbException or IOException)
+            {
+                return true;
+            }
         }
 
-        return await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        return false;
     }
-
-    private static bool IsControlStoreFailure(Exception exception) => exception is DbException or IOException;
 }
 
 /// <summary>Stable warning codes surfaced by startup; no object names, no secrets.</summary>

@@ -1,3 +1,4 @@
+using TheSqlODataMcp.Web.Hosting.Security;
 using System.Net;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
@@ -22,6 +23,7 @@ internal static class GatewayOptionsBinder
         options.Query = BindSection<QuerySection>(configuration, "Query");
         options.OAuth = BindSection<OAuthSection>(configuration, "OAuth");
         options.Admin = BindSection<AdminSection>(configuration, "Admin");
+        options.Security = BindSection<SecuritySection>(configuration, "Security");
         options.Hosting = BindSection<HostingSection>(configuration, "Hosting");
         options.Mcp = BindSection<McpSection>(configuration, "Mcp");
         options.Features = BindSection<FeaturesSection>(configuration, "Features");
@@ -74,6 +76,7 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
         ValidateQuery(options.Query, errors);
         ValidateOAuth(options.OAuth, errors);
         ValidateAdmin(options.Admin, errors);
+        ValidateSecurity(options.Security, errors);
         ValidateHosting(options.Hosting, errors);
         ValidateMcp(options.Mcp, errors);
 
@@ -304,6 +307,28 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
         if (oauth.DynamicRegistrationLimit is < 1 or > 10_000)
         {
             errors.Add("OAuth:DynamicRegistrationLimit must be between 1 and 10000.");
+        }
+    }
+
+    private static void ValidateSecurity(SecuritySection security, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(security.MasterKey))
+        {
+            return;
+        }
+
+        try
+        {
+            var bytes = Convert.FromBase64String(security.MasterKey);
+            if (bytes.Length is < GatewayKeyMaterial.MasterKeyBytes or > GatewayKeyMaterial.MaximumConfiguredMasterKeyBytes
+                || bytes.Distinct().Count() < 8)
+            {
+                errors.Add($"Security:MasterKey must be {GatewayKeyMaterial.MasterKeyBytes}-{GatewayKeyMaterial.MaximumConfiguredMasterKeyBytes} random bytes encoded as base64, or empty to use the key file.");
+            }
+        }
+        catch (FormatException)
+        {
+            errors.Add("Security:MasterKey must be valid base64, or empty to use the key file.");
         }
     }
 

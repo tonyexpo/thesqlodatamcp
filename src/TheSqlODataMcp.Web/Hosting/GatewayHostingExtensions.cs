@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using TheSqlODataMcp.Core.Catalog;
 using TheSqlODataMcp.Persistence.CatalogStore;
@@ -7,6 +9,12 @@ using Microsoft.AspNetCore.Authentication;
 using TheSqlODataMcp.Core.Cqm;
 using TheSqlODataMcp.Protocols.JsonApi;
 using TheSqlODataMcp.SqlServer;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using TheSqlODataMcp.Persistence.Security;
+using OpenIddict.Validation.AspNetCore;
+using TheSqlODataMcp.Web.Hosting.Admin;
+using TheSqlODataMcp.Web.Hosting.OAuth;
+using TheSqlODataMcp.Web.Hosting.Security;
 
 namespace TheSqlODataMcp.Web.Hosting;
 
@@ -51,6 +59,24 @@ public static class GatewayHostingExtensions
             return new SqlServerTechnicalCatalogSource(settings.SourceConnectionString, settings.DataSource);
         });
 
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<GatewayControlStoreState>();
+        services.AddSingleton<GatewayCryptoKeyRing>();
+        services.AddSingleton<GatewayKeyMaterialHolder>();
+        services.AddScoped<ApprovalTokenStore>();
+        services.AddScoped<AdminAuditStore>();
+
+        // OpenIddict's entities live in the control store (ADR 0023); the server and validation are added below (ADR 0024).
+        services.AddOpenIddict().AddCore(core => core.UseEntityFrameworkCore().UseDbContext<ControlStoreDbContext>());
+        services.AddGatewayOAuth();
+        services.AddGatewayAdmin();
+
+        // Data Protection keys persist in the control store, encrypted with a key derived from the master secret.
+        services.AddSingleton<ControlStoreXmlRepository>();
+        services.AddSingleton<ControlStoreXmlEncryptor>();
+        services.AddSingleton<IConfigureOptions<KeyManagementOptions>, ControlStoreKeyManagementSetup>();
+        services.AddDataProtection().SetApplicationName("TheSqlODataMcp");
+
         services.AddSingleton<GatewayReadiness>();
         services.AddSingleton<GatewayCatalog>();
         services.AddSingleton<IApiSnapshotProvider, GatewayApiSnapshotProvider>();
@@ -60,13 +86,14 @@ public static class GatewayHostingExtensions
             return new SqlServerQueryExecutor(settings.SourceConnectionString, settings.ExecutionOptions);
         });
 
-        // Deny by default: data routes require an authenticated principal, and until SQL-09/10 nothing can
-        // authenticate. Hosts (and tests) replace the scheme to prove the success path.
-        services.AddAuthentication(GatewayAccess.DenyScheme)
-            .AddScheme<AuthenticationSchemeOptions, GatewayDenyAuthenticationHandler>(GatewayAccess.DenyScheme, static _ => { });
+        // Deny by default: data routes require an authenticated principal and the only way to obtain one is a valid
+        // OAuth access token (OpenIddict validation). Hosts (and tests) replace the default scheme to prove the
+        // success path.
+        services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
         services.AddAuthorizationBuilder()
             .AddPolicy(GatewayAccess.ApiPolicy, static policy => policy.RequireAuthenticatedUser());
         services.AddSingleton(provider => provider.GetRequiredService<GatewaySettings>().McpOriginPolicy);
+        services.AddHostedService<ControlStoreInitializer>();
         services.AddHostedService<CatalogStartupService>();
 
         // Default-deny: when forwarded headers are disabled every trust list is empty, so no proxy is
@@ -147,6 +174,11 @@ public static class GatewayHealthEndpoints
             var readiness = context.RequestServices.GetRequiredService<GatewayReadiness>();
             var current = readiness.Current;
             context.Response.Headers.CacheControl = "no-store";
+
+            if (current.IsReady && !context.RequestServices.GetRequiredService<GatewayControlStoreState>().IsReady)
+            {
+                current = current with { IsReady = false, Status = "not-ready", Reason = GatewayReadinessReasons.SecurityStoreStarting };
+            }
 
             return current.IsReady
                 ? Results.Json(new

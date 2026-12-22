@@ -184,7 +184,7 @@ public sealed class SqlServerQueryCompilerTests
     [Fact]
     public void SqlThatWouldExplodeIsRefusedWithAStableErrorBeforeItIsAllocated()
     {
-        // minute/second must reference the value twice; fifteen nested levels would otherwise reach tens of MB.
+        // minute/second must reference the value three times; fifteen nested levels would otherwise reach tens of MB.
         CqmExpression nested = new CqmFieldExpression("i.InvoiceDate");
         for (var level = 0; level < 19; level++)
         {
@@ -218,6 +218,71 @@ public sealed class SqlServerQueryCompilerTests
 
         Assert.Equal(CqmValidationErrorCodes.LimitExceeded, exception.Code);
         Assert.Contains("maximum SQL size", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AliasReferencesReuseOneCompiledExpansionSoFanOutCannotMultiplyCost()
+    {
+        // Q4c-01: every reference to a select alias used to recompile the select expression (and copy its long
+        // literal). 1,200 references to an alias holding a 200,000-character literal must cost about one copy.
+        var alias = Item("s", new CqmFunctionExpression(
+            CqmFunction.Concat,
+            [new CqmFieldExpression("i.InvoiceNumber"), new CqmLiteralExpression(Json(new string('x', 200_000)))]));
+
+        CqmOrderBy Order() => new(
+            new CqmFunctionExpression(
+                CqmFunction.Concat,
+                Enumerable.Range(0, 100).Select(_ => (CqmExpression)new CqmAliasExpression("s")).ToArray()),
+            CqmSortDirection.Asc);
+
+        var orderBy = Enumerable.Range(0, 12).Select(_ => Order()).ToArray();
+        var query = Query(select: [alias], orderBy: orderBy);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var compiled = Compile(query);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Single(compiled.Parameters, parameter => parameter.Value is string text && text.Length == 200_000);
+        Assert.True(allocated < 64L * 1024 * 1024, $"Compiling allocated {allocated:N0} bytes; alias expansion is not shared.");
+    }
+
+    [Fact]
+    public void TheOversizedExpressionBoundIsExactlyTheDocumentedSqlLength()
+    {
+        // Q4c-03: pin MaxSqlLength (65,536 characters per expression) from both sides without leaning on the
+        // 1 MiB statement budget, which is far larger.
+        CqmExpression Argument()
+        {
+            CqmExpression nested = new CqmFieldExpression("i.InvoiceDate");
+            for (var level = 0; level < 4; level++)
+            {
+                nested = new CqmFunctionExpression(CqmFunction.DateTrunc, [new CqmLiteralExpression(Json("minute")), nested]);
+            }
+
+            return nested;
+        }
+
+        int ArgumentLength()
+        {
+            var probe = Compile(Query(select: [Item("t", Argument())]));
+            var start = probe.Sql.IndexOf("SELECT ", StringComparison.Ordinal) + "SELECT ".Length;
+            return probe.Sql.IndexOf(" AS [t]", StringComparison.Ordinal) - start;
+        }
+
+        var length = ArgumentLength();
+        var fits = (65_536 - 100) / (length + 2);
+        var tooMany = (65_536 / length) + 2;
+        Assert.InRange(tooMany, 2, 100);
+
+        CqmExpression Coalesce(int count) =>
+            new CqmFunctionExpression(CqmFunction.Coalesce, Enumerable.Range(0, count).Select(_ => Argument()).ToArray());
+
+        var accepted = Compile(Query(select: [Item("t", Coalesce(fits))]));
+        Assert.True(accepted.Sql.Length > 40_000);
+
+        var exception = Assert.Throws<SqlServerCompilationException>(
+            () => Compile(Query(select: [Item("t", Coalesce(tooMany))])));
+        Assert.Equal(CqmValidationErrorCodes.LimitExceeded, exception.Code);
     }
 
     [Fact]

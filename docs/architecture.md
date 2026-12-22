@@ -40,8 +40,12 @@ Protocol syntax never reaches the provider directly. Every request becomes a ver
 - SQL-08 adds the JSON adapter in `Protocols/JsonApi` (`GET /api/v1/catalog[/entities/{name}]`, `POST` and `QUERY`
   `/api/v1/query[/validate]`). It sees only `ICatalogSnapshot` (revision plus `CatalogReadView`, published atomically by
   the host) and the `IQueryEngine` seam in Core, implemented by `SqlServerQueryExecutor`. Every route requires the
-  `GatewayApi` policy, which until SQL-09/10 is backed by a deny-everything scheme (401 + `WWW-Authenticate: Bearer`).
+  `GatewayApi` policy, backed by the OpenIddict validation scheme (401 + `WWW-Authenticate: Bearer resource_metadata=...`
+  without a token).
   Errors are Problem Details with stable `urn:thesqlodatamcp:problem:<code>` types (ADR 0022).
+- SQL-10 mounts the standalone OAuth server (`/connect/*`, discovery, protected-resource metadata) only when
+  `Hosting:PublicBaseUrl` is set (ADR 0024). SQL-11 mounts the backoffice under `/admin` only when an admin bootstrap
+  token is configured (ADR 0025); both pass through one gate that answers 503 until the control store is ready.
 - Readiness requires a migrated control store, a loadable active revision and, when the bootstrap mode requires it, a
   reachable source. Transient failures retry; invalid configuration or catalogs stay not-ready without a hot loop.
 - Forwarded headers are default-deny: when trust is disabled the middleware processes no header at all, because an
@@ -86,14 +90,17 @@ Protocol syntax never reaches the provider directly. Every request becomes a ver
 - The reporting source is accessed directly through ADO.NET, never through EF Core. Execution is one parameterized
   `SELECT` per operation with a bounded result envelope; a requested total count is a separate controlled query.
 - SQLite and EF Core migrations are used only for OpenIddict state, catalog revisions, hashed approval tokens, minimal admin audit, and required cryptographic state.
-- v1 is deliberately single-instance because of SQLite. The host is the only bootstrap caller; historical revision
-  retention and multi-caller coordination remain deferred from ADR 0014.
+- Security state (master key, encrypted keys, approval-token hashes, OAuth state, admin audit) is in ADR 0023; stored
+  overlay text per activation (`OverlaySources`) and revision retention are in ADR 0025.
+- v1 is deliberately single-instance because of SQLite. The host is the only bootstrap caller; administrator catalog
+  operations are serialized by the host.
 
 ### Identity and security
 
 - Remote data access requires authentication; anonymous users cannot inspect or query the catalog.
 - Standalone v1 OAuth uses OpenIddict, authorization code + PKCE, dynamic public-client registration, refresh/revocation, resource indicators, and reference tokens.
-- Administrator access is separate and protects a minimal backoffice.
+- Administrator access is separate (own token login and cookie, server-side sessions, antiforgery) and protects a minimal
+  backoffice with no raw SQL box and no token listing; operations are audited with sanitized details.
 - The source database identity must be read-only even if application validation fails.
 - Identifiers come only from the active catalog and literals are always parameters.
 - Timeouts, cancellation, concurrency, row and byte limits, expression complexity, and audit-safe logging are mandatory.
@@ -135,7 +142,8 @@ The project owner chose to keep this public repository, preserve the final PoC s
 [ADR 0003](./decisions/0003-protocol-identity-catalog-libraries.md) fixes the initial MCP, OData, OpenIddict, Markdown/YAML, and JSON Schema choices validated by executable spikes. [ADR 0005](./decisions/0005-solution-build-and-ci-baseline.md) records their production package placement, the dependency graph, and the shared build and CI policy. [ADR 0006](./decisions/0006-technical-catalog-core-model.md) fixes the initial provider-neutral technical catalog representation and deterministic structural hash. [ADR 0007](./decisions/0007-sqlserver-type-mapping.md) fixes the SQL Server catalog type-mapping and explicit-unknown policy. [ADR 0008](./decisions/0008-sqlserver-introspection-foundation.md) fixes the accepted table/view/column discovery boundary and its real SQL Server regression gate. [ADR 0009](./decisions/0009-sqlserver-relational-metadata-introspection.md) extends that boundary to keys, useful standalone indexes, and ordered foreign-key relationships while retaining one fixed read-only database command, accepted after real SQL Server CI evidence. [ADR 0010](./decisions/0010-semantic-overlay-import-validation.md) adds administrator-authored semantic overlay (Markdown/YAML) import and strict dual-stage validation against the technical catalog, accepted after real CI evidence. [ADR 0011](./decisions/0011-merged-catalog.md) merges that overlay with the technical catalog into a deterministic `MergedCatalog` view, accepted after real CI evidence. [ADR 0012](./decisions/0012-catalog-revision-lifecycle.md) adds the catalog revision lifecycle model (`CatalogRevision`, `CatalogRevisionFactory`) that timestamps and hash-addresses one build attempt, deliberately deferring multi-revision activation, rollback, persistence, and a separate capability type to later Milestone 1 work. [ADR 0013](./decisions/0013-catalog-revision-persistence.md) adds SQLite/EF Core catalog-revision persistence; [ADR 0014](./decisions/0014-catalog-activation-and-bootstrap-modes.md) adds atomic activation, last-valid rollback, and bootstrap modes; [ADR 0015](./decisions/0015-catalog-deserialization-and-search-index.md) adds catalog JSON-to-domain deserialization and the in-memory search index. [ADR 0016](./decisions/0016-cqm-v1-contract.md) adds the versioned CQM v1 contract, its published JSON Schema, strict JSON entry point, and catalog-independent structural validator. [ADR 0017](./decisions/0017-v1-support-matrix.md) records the v1 support matrix; [ADR 0018](./decisions/0018-catalog-exposure-diagnostics-public-guide.md) adds exposure filters, named catalog diagnostics and the public guide; [ADR 0019](./decisions/0019-cqm-binding-snapshot-and-limits.md) adds snapshot-bound CQM resolution and query limits;
 [ADR 0020](./decisions/0020-cqm-execution-engine.md) adds normalization, planning, compilation and execution;
 [ADR 0021](./decisions/0021-gateway-host-lifecycle.md) adds the host lifecycle, readiness, fail-safe configuration and
-the host trust boundary.
+the host trust boundary. [ADR 0022](./decisions/0022-json-http-api.md)–[0025](./decisions/0025-protected-backoffice.md)
+add the JSON API, control-store security state, standalone OAuth and the protected backoffice.
 
 The SQL Server disposable integration-test infrastructure is accepted in [ADR 0004](./decisions/0004-sqlserver-test-infrastructure.md). Its pinned owned-Testcontainers path, real connection, typed parameterized query, cleanup assertion, and intended GitHub Actions runner have all passed. Future dependency or image upgrades must repeat that evidence without changing the settled product boundaries.
 

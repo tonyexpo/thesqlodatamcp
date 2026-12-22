@@ -47,4 +47,37 @@ internal static partial class GatewayLog
 
     [LoggerMessage(EventId = 1014, Level = LogLevel.Information, Message = "Gateway startup stopped because the host is shutting down.")]
     public static partial void StartupStopped(ILogger logger);
+
+    [LoggerMessage(EventId = 1015, Level = LogLevel.Information, Message = "Control store is migrated and the cryptographic key ring is loaded (master key source: {Source}).")]
+    public static partial void ControlStoreReady(ILogger logger, string source);
+
+    [LoggerMessage(EventId = 1016, Level = LogLevel.Warning, Message = "The security store is unavailable ({ExceptionType}); OAuth and the backoffice stay unavailable and initialization retries in {Seconds} seconds.")]
+    public static partial void SecurityStoreUnavailable(ILogger logger, string exceptionType, int seconds);
+
+    [LoggerMessage(EventId = 1017, Level = LogLevel.Information, Message = "Dynamic client registered with {RedirectUris} redirect URI(s).")]
+    public static partial void ClientRegistered(ILogger logger, int redirectUris);
+
+    [LoggerMessage(EventId = 1018, Level = LogLevel.Warning, Message = "Dynamic client registration refused: the registration limit of {Limit} is reached.")]
+    public static partial void RegistrationLimitReached(ILogger logger, int limit);
+
+    [LoggerMessage(EventId = 1019, Level = LogLevel.Information, Message = "OAuth authorization granted to client {ClientId} for approval token {ApprovalTokenId}.")]
+    public static partial void AuthorizationGranted(ILogger logger, string clientId, Guid approvalTokenId);
+
+    [LoggerMessage(EventId = 1020, Level = LogLevel.Warning, Message = "OAuth approval refused for client {ClientId}: the approval token was not accepted.")]
+    public static partial void ApprovalRefused(ILogger logger, string clientId);
+
+    [LoggerMessage(EventId = 1021, Level = LogLevel.Information, Message = "OAuth maintenance pruned {Tokens} token(s), {Authorizations} authorization(s) and {Clients} unused client(s).")]
+    public static partial void OAuthPruned(ILogger logger, int tokens, int authorizations, int clients);
+
+    [LoggerMessage(EventId = 1022, Level = LogLevel.Warning, Message = "The catalog source refused the gateway identity ({Code}), attempt {Attempt} of {Limit}; after the limit startup stops retrying. Fix the source login, permissions or database state, then restart or refresh from the backoffice.")]
+    public static partial void SourceRejected(ILogger logger, string code, int attempt, int limit);
+
+    [LoggerMessage(EventId = 1023, Level = LogLevel.Information, Message = "Backoffice action {Action} finished with outcome {Outcome}.")]
+    public static partial void AdminAction(ILogger logger, string action, string outcome);
+
+    [LoggerMessage(EventId = 1024, Level = LogLevel.Warning, Message = "The audit event for backoffice action {Action} could not be stored because the control store is busy.")]
+    public static partial void AdminAuditFailed(ILogger logger, string action);
+
+    [LoggerMessage(EventId = 1025, Level = LogLevel.Information, Message = "Catalog startup stopped retrying because the backoffice activated a catalog.")]
+    public static partial void StartupYielded(ILogger logger);
 }

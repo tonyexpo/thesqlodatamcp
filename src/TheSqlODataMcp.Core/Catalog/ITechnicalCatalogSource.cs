@@ -16,13 +16,32 @@ public interface ITechnicalCatalogSource
 }
 
 /// <summary>
-/// The source could not be reached or did not answer within its timeout. This is treated as a transient
-/// startup failure: liveness stays up, readiness stays false, and the host retries.
+/// The source could not be reached or did not answer within its timeout, or it refused the gateway's identity.
+/// A transient failure (<see cref="IsPermanent"/> false) is retried by the host; a permanent one (a rejected login
+/// or a missing permission) is reported with an actionable <see cref="Code"/> and not retried in a hot loop
+/// (Q3-03). The code is a stable token that never carries a server, database or credential.
 /// </summary>
 public sealed class CatalogSourceUnavailableException : Exception
 {
+    public const string UnavailableCode = "source.unavailable";
+    public const string LoginFailedCode = "source.loginFailed";
+    public const string PermissionDeniedCode = "source.permissionDenied";
+
     public CatalogSourceUnavailableException(string message, Exception? innerException = null)
-        : base(message, innerException)
+        : this(message, innerException, UnavailableCode, isPermanent: false)
     {
     }
+
+    public CatalogSourceUnavailableException(string message, Exception? innerException, string code, bool isPermanent)
+        : base(message, innerException)
+    {
+        Code = code;
+        IsPermanent = isPermanent;
+    }
+
+    /// <summary>A stable machine-readable reason (<c>source.*</c>).</summary>
+    public string Code { get; }
+
+    /// <summary>True when retrying cannot help until an operator fixes the source identity or its permissions.</summary>
+    public bool IsPermanent { get; }
 }

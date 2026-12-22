@@ -238,6 +238,142 @@ public sealed class SqlServerVocabularyIntegrationTests
 
     [Fact]
     [Trait("Category", "SqlServerIntegration")]
+    public async Task DateTruncIsExactForMinuteAndSecondAndAtTheRangeBoundaries()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            await using var executor = new SqlServerQueryExecutor(
+                fixture.CatalogConnectionString,
+                new SqlServerExecutionOptions { TimeoutSeconds = 30, MaxConcurrentQueries = 2 });
+
+            // Literal inputs prove the arithmetic independently of fixture data (Q4c-04): minutes and seconds are
+            // distinguishable from hours, and the earliest and latest datetime2 values neither overflow nor round.
+            (string Unit, string Input, DateTime Expected)[] cases =
+            [
+                ("second", "2024-02-09T09:17:43.1234567", new DateTime(2024, 2, 9, 9, 17, 43)),
+                ("minute", "2024-02-09T09:17:43.1234567", new DateTime(2024, 2, 9, 9, 17, 0)),
+                ("hour", "2024-02-09T09:17:43.1234567", new DateTime(2024, 2, 9, 9, 0, 0)),
+                ("day", "2024-02-09T09:17:43.1234567", new DateTime(2024, 2, 9)),
+                ("second", "0001-01-01T00:00:30.5", new DateTime(1, 1, 1, 0, 0, 30)),
+                ("minute", "0001-01-01T00:00:30.5", new DateTime(1, 1, 1)),
+                ("week", "0001-01-07T12:00:00", new DateTime(1, 1, 1)),
+                ("year", "0001-06-15T00:00:00", new DateTime(1, 1, 1)),
+                ("second", "9999-12-31T23:59:59.9999999", new DateTime(9999, 12, 31, 23, 59, 59)),
+                ("minute", "9999-12-31T23:59:59.9999999", new DateTime(9999, 12, 31, 23, 59, 0)),
+                ("hour", "9999-12-31T23:59:59.9999999", new DateTime(9999, 12, 31, 23, 0, 0)),
+                ("day", "9999-12-31T23:59:59.9999999", new DateTime(9999, 12, 31)),
+                ("week", "9999-12-31T23:59:59.9999999", new DateTime(9999, 12, 27)),
+                ("month", "9999-12-31T23:59:59.9999999", new DateTime(9999, 12, 1)),
+                ("quarter", "9999-12-31T23:59:59.9999999", new DateTime(9999, 10, 1)),
+                ("year", "9999-12-31T23:59:59.9999999", new DateTime(9999, 1, 1)),
+                ("week", "2024-12-31T23:59:59.9999999", new DateTime(2024, 12, 30)),
+                ("day", "2024-02-29T23:59:59", new DateTime(2024, 2, 29)),
+            ];
+
+            var failures = new List<string>();
+            foreach (var (unit, input, expected) in cases)
+            {
+                var literal = new CqmLiteralExpression(JsonDocument.Parse(JsonSerializer.Serialize(input)).RootElement.Clone(), CanonicalScalarType.DateTime);
+                var result = await executor.ExecuteAsync(
+                    new CqmQuery(
+                        new CqmEntitySource("crm.Customers", "c"),
+                        new CqmPage(1, 0),
+                        select: [Item("t", Trunc(unit, literal))],
+                        orderBy: [new CqmOrderBy(Field("c.CustomerId"), CqmSortDirection.Asc)]),
+                    snapshot,
+                    cancellationToken: timeout.Token);
+                if (!result.Succeeded)
+                {
+                    failures.Add($"{unit} {input}: {Describe(result)}");
+                }
+                else if (!Equals(result.Result!.Rows[0][0], expected))
+                {
+                    failures.Add($"{unit} {input}: expected {expected:O}, got {result.Result.Rows[0][0]}");
+                }
+            }
+
+            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
+    public async Task EscapedTextMatchingFindsMetacharactersLiterallyAndNeverAsWildcards()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            await using var executor = new SqlServerQueryExecutor(
+                fixture.CatalogConnectionString,
+                new SqlServerExecutionOptions { TimeoutSeconds = 30, MaxConcurrentQueries = 2 });
+            var all = await Scalar(fixture, "SELECT COUNT_BIG(*) FROM crm.Customers", timeout.Token);
+            Assert.True(all > 0);
+
+            // Positive controls (Q4c-10): the haystack contains the metacharacters, so an escaped pattern must
+            // match; negative controls: the same characters must not act as wildcards against other text.
+            const string haystack = "A_B%[x]\\y";
+            (string Label, CqmOperator Op, string Hay, string Needle, bool Matches)[] cases =
+            [
+                ("containsUnderscore", CqmOperator.Contains, haystack, "_", true),
+                ("containsPercent", CqmOperator.Contains, haystack, "%", true),
+                ("containsBracketGroup", CqmOperator.Contains, haystack, "[x]", true),
+                ("containsBackslash", CqmOperator.Contains, haystack, "\\", true),
+                ("startsWithEscaped", CqmOperator.StartsWith, haystack, "A_B%", true),
+                ("endsWithEscaped", CqmOperator.EndsWith, haystack, "[x]\\y", true),
+                ("underscoreIsNotSingleCharWildcard", CqmOperator.Contains, "AXB", "A_B", false),
+                ("percentIsNotAnyRunWildcard", CqmOperator.StartsWith, "AB", "A%B", false),
+                ("bracketIsNotACharacterClass", CqmOperator.Contains, "x", "[xy]", false),
+                ("caseInsensitiveCollationStillApplies", CqmOperator.Contains, "ABC", "b", true),
+            ];
+
+            var failures = new List<string>();
+            foreach (var (label, op, hay, needle, matches) in cases)
+            {
+                var result = await executor.ExecuteAsync(
+                    new CqmQuery(
+                        new CqmEntitySource("crm.Customers", "c"),
+                        Wide,
+                        select: [Item("n", new CqmAggregateExpression(CqmAggregate.Count))],
+                        where: Op2(op, Lit(hay), Lit(needle))),
+                    snapshot,
+                    cancellationToken: timeout.Token);
+                if (!result.Succeeded)
+                {
+                    failures.Add($"{label}: {Describe(result)}");
+                    continue;
+                }
+
+                var actual = Convert.ToInt64(result.Result!.Rows[0][0], CultureInfo.InvariantCulture);
+                var expected = matches ? all : 0;
+                if (actual != expected)
+                {
+                    failures.Add($"{label}: expected {expected}, got {actual}");
+                }
+            }
+
+            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
+    private static CqmOperatorExpression Op2(CqmOperator op, CqmExpression haystack, CqmExpression needle) => new(op, [haystack, needle]);
+
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
     public async Task GroupedAndOrderedExpressionsWithLiteralsShareOneParameterEverywhere()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));

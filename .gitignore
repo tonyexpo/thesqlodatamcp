@@ -26,6 +26,7 @@ packages/
 *.db
 *.db-shm
 *.db-wal
+*.keys
 
 # Local configuration and secret overrides
 .env

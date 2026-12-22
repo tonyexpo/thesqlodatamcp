@@ -157,6 +157,7 @@ public sealed class SqlServerQueryCompiler
     {
         private readonly List<SqlServerParameter> parameters = [];
         private readonly Dictionary<string, string> parameterNames = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> aliasExpansions = new(StringComparer.Ordinal);
 
         public CqmPlan Plan { get; } = plan;
 
@@ -194,12 +195,43 @@ public sealed class SqlServerQueryCompiler
             _ => throw new SqlServerCompilationException("compile.expressionUnsupported", "The expression form is not supported."),
         };
 
+        /// <summary>
+        /// Compiles the arguments of one node and refuses to continue as soon as their combined text could not fit
+        /// the per-expression bound, so an oversized node is rejected before its text is joined or interpolated.
+        /// </summary>
+        private string[] CompileArguments(IReadOnlyList<CqmExpression> expressions)
+        {
+            var compiled = new string[expressions.Count];
+            long total = 0;
+            for (var index = 0; index < compiled.Length; index++)
+            {
+                compiled[index] = Expression(expressions[index]);
+                total += compiled[index].Length;
+                if (total > MaxSqlLength)
+                {
+                    throw new SqlServerCompilationException(
+                        CqmValidationErrorCodes.LimitExceeded,
+                        "The compiled expression exceeds the maximum SQL size; simplify or flatten the query.");
+                }
+            }
+
+            return compiled;
+        }
+
         private string AliasExpression(CqmAliasExpression alias)
         {
-            var item = Plan.Query.Select.FirstOrDefault(candidate => string.Equals(candidate.Alias, alias.Alias, StringComparison.Ordinal));
-            return item is null
-                ? throw new SqlServerCompilationException("compile.aliasNotFound", $"The alias '{alias.Alias}' does not name a select output.")
-                : Expression(item.Expression);
+            // A select item is compiled once per statement: every later reference reuses the same SQL text, so a
+            // request cannot multiply compile cost (or literal copies) by the number of alias references (Q4c-01).
+            if (aliasExpansions.TryGetValue(alias.Alias, out var cached))
+            {
+                return cached;
+            }
+
+            var item = Plan.Query.Select.FirstOrDefault(candidate => string.Equals(candidate.Alias, alias.Alias, StringComparison.Ordinal))
+                ?? throw new SqlServerCompilationException("compile.aliasNotFound", $"The alias '{alias.Alias}' does not name a select output.");
+            var sql = Expression(item.Expression);
+            aliasExpansions[alias.Alias] = sql;
+            return sql;
         }
 
         private static string Field(CqmFieldExpression field)
@@ -222,7 +254,7 @@ public sealed class SqlServerQueryCompiler
                     $"A text-matching pattern is longer than {MaxTextPatternLength:N0} characters.");
             }
 
-            var arguments = op.Arguments.Select(Expression).ToArray();
+            var arguments = CompileArguments(op.Arguments);
             return op.Operator switch
             {
                 CqmOperator.And => $"({string.Join(" AND ", arguments)})",
@@ -258,7 +290,7 @@ public sealed class SqlServerQueryCompiler
             // becomes a parameter.
             var arguments = function.Function == CqmFunction.DateTrunc
                 ? [string.Empty, Expression(function.Arguments[1])]
-                : function.Arguments.Select(Expression).ToArray();
+                : CompileArguments(function.Arguments);
             return function.Function switch
             {
                 CqmFunction.Lower => $"LOWER({arguments[0]})",
@@ -336,7 +368,7 @@ public sealed class SqlServerQueryCompiler
         /// non-negative day count, weeks start on Monday independently of <c>@@DATEFIRST</c>) and always
         /// returning <c>datetime2</c>. Units up to <c>hour</c> reference the argument once, so nested calls
         /// cannot multiply the SQL text; <c>minute</c>/<c>second</c> anchor on the value's own date to avoid
-        /// <c>DATEDIFF</c> int overflow and reference it twice (bounded by <see cref="MaxSqlLength"/>).
+        /// <c>DATEDIFF</c> int overflow and reference it three times (bounded by <see cref="MaxSqlLength"/>).
         /// </summary>
         private static string DateTrunc(string unit, string argument)
         {

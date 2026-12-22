@@ -300,18 +300,20 @@ public sealed class JsonApiTests
     }
 
     [Theory]
-    [InlineData("", "cqm.jsonInvalid")]
-    [InlineData("{not json", "cqm.jsonInvalid")]
-    [InlineData("{\"version\":\"1.0\",\"unknown\":true}", "cqm.schemaViolation")]
-    [InlineData("{\"version\":\"1.0\",\"from\":{\"entity\":\"sales.Customers\",\"alias\":\"c\"},\"page\":{\"limit\":1,\"offset\":0},\"select\":[{\"expression\":{\"field\":\"c.Name\"},\"alias\":\"a\"},{\"expression\":{\"field\":\"c.Name\"},\"alias\":\"a\"}]}", "cqm.duplicateSelectAlias")]
-    public async Task MalformedBodiesGetStableProblemDetailsWithoutEchoingTheBody(string body, string code)
+    [InlineData("", "cqm.jsonInvalid", 400)]
+    [InlineData("{not json", "cqm.jsonInvalid", 400)]
+    [InlineData("{\"version\":\"1.0\",\"unknown\":true}", "cqm.schemaViolation", 400)]
+    [InlineData("{\"version\":\"1.0\",\"from\":{\"entity\":\"sales.Customers\",\"alias\":\"c\",\"extra\":1},\"page\":{\"limit\":1,\"offset\":0},\"select\":[{\"expression\":{\"field\":\"c.Name\"},\"alias\":\"a\"}]}", "cqm.schemaViolation", 400)]
+    [InlineData("{\"version\":\"1.0\",\"from\":{\"entity\":\"sales.Customers\",\"alias\":\"c\"},\"page\":{\"limit\":1,\"offset\":0},\"select\":[{\"expression\":{\"field\":\"c.Name\",\"extra\":true},\"alias\":\"a\"}]}", "cqm.schemaViolation", 400)]
+    [InlineData("{\"version\":\"1.0\",\"from\":{\"entity\":\"sales.Customers\",\"alias\":\"c\"},\"page\":{\"limit\":1,\"offset\":0},\"select\":[{\"expression\":{\"field\":\"c.Name\"},\"alias\":\"a\"},{\"expression\":{\"field\":\"c.Name\"},\"alias\":\"a\"}]}", "cqm.duplicateSelectAlias", 422)]
+    public async Task MalformedBodiesGetStableProblemDetailsWithoutEchoingTheBody(string body, string code, int status)
     {
         await using var fixture = await ApiFixture.StartAsync(authenticated: true);
 
         using var response = await fixture.Client.SendAsync(Query(HttpMethod.Post, body));
         var text = await response.Content.ReadAsStringAsync();
 
-        Assert.True((int)response.StatusCode is 400 or 422, text);
+        Assert.Equal(status, (int)response.StatusCode);
         Assert.Equal(JsonApiMediaTypeProblem, response.Content.Headers.ContentType?.MediaType);
         using var document = JsonDocument.Parse(text);
         Assert.Equal((int)response.StatusCode, document.RootElement.GetProperty("status").GetInt32());
@@ -383,6 +385,7 @@ public sealed class JsonApiTests
     [InlineData("execution.timeout", 504)]
     [InlineData("execution.sourceUnavailable", 503)]
     [InlineData("execution.busy", 503)]
+    [InlineData("execution.cancelled", 499)]
     [InlineData("execution.resultTooLarge", 422)]
     [InlineData("execution.failed", 422)]
     [InlineData("cqm.orderRequired", 422)]
@@ -431,9 +434,121 @@ public sealed class JsonApiTests
         var text = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        await AssertProblem(response, "server.error");
+        Assert.True(response.Headers.Contains("Accept-Query"));
+        Assert.Contains(fixture.Host.Logs.Messages, message => message.StartsWith("Unhandled error in the JSON API:", StringComparison.Ordinal) && message.Contains("InvalidOperationException", StringComparison.Ordinal));
         Assert.DoesNotContain("hunter2", text, StringComparison.Ordinal);
         Assert.DoesNotContain("SELECT", text, StringComparison.Ordinal);
         Assert.DoesNotContain(fixture.Host.Logs.Messages, message => message.Contains("hunter2", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("execution.failed", "Query failed:", "category=execution")]
+    [InlineData("execution.sourceUnavailable", "Query failed:", "category=execution")]
+    [InlineData("execution.cancelled", "Query rejected:", "category=cancelled")]
+    [InlineData("cqm.orderRequired", "Query rejected:", "category=validation")]
+    public async Task RejectedAndFailedQueriesAreLoggedWithTheRightEventAndCategory(string code, string prefix, string category)
+    {
+        await using var fixture = await ApiFixture.StartAsync(authenticated: true);
+        fixture.Engine.OnExecute = _ => QueryExecutionResult.Failure(code, "engine message");
+
+        using var response = await fixture.Client.SendAsync(Query(HttpMethod.Post, ValidQuery));
+
+        var logged = Assert.Single(fixture.Host.Logs.Messages, message => message.StartsWith("Query ", StringComparison.Ordinal));
+        Assert.StartsWith(prefix, logged, StringComparison.Ordinal);
+        Assert.Contains(category, logged, StringComparison.Ordinal);
+        Assert.Contains($"code={code}", logged, StringComparison.Ordinal);
+        Assert.NotEmpty(await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("application/json, application/vnd.ai-data-query.v1+json", "application/vnd.ai-data-query.v1+json")]
+    [InlineData("application/vnd.ai-data-query.v1+json;q=0.9, application/json", "application/json")]
+    [InlineData("application/json;q=0.5, application/vnd.ai-data-query.v1+json;q=0.5", "application/vnd.ai-data-query.v1+json")]
+    [InlineData("*/*, application/vnd.ai-data-query.v1+json", "application/vnd.ai-data-query.v1+json")]
+    public async Task EqualQualityPrefersTheVendorTypeAndHigherQualityWins(string accept, string expected)
+    {
+        await using var fixture = await ApiFixture.StartAsync(authenticated: true);
+        var request = Query(HttpMethod.Post, ValidQuery);
+        request.Headers.Accept.Clear();
+        request.Headers.TryAddWithoutValidation("Accept", accept);
+
+        using var response = await fixture.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expected, response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/catalog", null)]
+    [InlineData("POST", "/api/v1/query", null)]
+    [InlineData("QUERY", "/api/v1/query", "Bearer anything")]
+    [InlineData("GET", "/api/v1/catalog/entities/sales.Customers", "Basic YTpi")]
+    public async Task TheShippedHostDeniesEveryRequestEvenWithCredentialsOrTestHeaders(string method, string route, string? authorization)
+    {
+        using var directory = new TemporaryDirectory();
+        await using var host = GatewayTestHost.Create(
+            directory.DatabasePath,
+            new FakeCatalogSource(TestCatalogWithHidden.Create()),
+            settings =>
+            {
+                settings["Features:JsonApi"] = "true";
+                settings["Features:HttpQueryMethod"] = "true";
+            });
+        using var client = host.CreateClient();
+        await GatewayTestHttp.WaitForReadyAsync(client, TimeSpan.FromSeconds(15));
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), route);
+        request.Headers.TryAddWithoutValidation("X-Test-User", "alice");
+        if (authorization is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Authorization", authorization);
+        }
+
+        if (method != "GET")
+        {
+            request.Content = new StringContent(ValidQuery, Encoding.UTF8, "application/json");
+        }
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.StartsWith("Bearer", response.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Customers", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Q4c-12: authorization is opt-in per endpoint, so an adapter that forgets it would be anonymous. Every routed
+    /// endpoint must carry authorization metadata except this explicit, reviewed allow-list.
+    /// </summary>
+    private static readonly string[] AnonymousRoutes =
+    [
+        "/health/live",
+        "/health/ready",
+        "/connect/authorize",
+        "/connect/token",
+        "/connect/register",
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-protected-resource/{**resource}",
+    ];
+
+    [Fact]
+    public async Task EveryRoutedEndpointRequiresAuthorizationExceptTheReviewedAnonymousList()
+    {
+        await using var fixture = await ApiFixture.StartAsync(authenticated: true);
+        var endpoints = fixture.Host.Services.GetServices<Microsoft.AspNetCore.Routing.EndpointDataSource>()
+            .SelectMany(source => source.Endpoints)
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .ToArray();
+
+        Assert.NotEmpty(endpoints);
+        var unprotected = endpoints
+            .Where(endpoint => !endpoint.Metadata.OfType<Microsoft.AspNetCore.Authorization.IAuthorizeData>().Any())
+            .Select(endpoint => endpoint.RoutePattern.RawText ?? string.Empty)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(AnonymousRoutes.Order(StringComparer.Ordinal), unprotected);
     }
 
     [Fact]
@@ -589,7 +704,11 @@ public sealed class JsonApiTests
         {
             services.AddAuthentication()
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, static _ => { });
-            services.PostConfigure<AuthenticationOptions>(options => options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName);
+            services.PostConfigure<AuthenticationOptions>(options =>
+            {
+                options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
+                options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
+            });
         }
 
         public async ValueTask DisposeAsync()
@@ -616,6 +735,13 @@ public sealed class JsonApiTests
 
             var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, user.ToString())], SchemeName);
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
+        }
+
+        protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+        {
+            Response.StatusCode = (int)HttpStatusCode.Unauthorized;
+            Response.Headers.WWWAuthenticate = "Bearer";
+            return Task.CompletedTask;
         }
     }
 

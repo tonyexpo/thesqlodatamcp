@@ -59,7 +59,10 @@ public sealed class ScaffoldConfigurationTests
         Assert.Equal("10.0.11", packageVersions["Microsoft.EntityFrameworkCore.Design"]);
         Assert.Equal("10.0.11", packageVersions["Microsoft.EntityFrameworkCore.Sqlite"]);
         Assert.Equal("1.4.1", packageVersions["ModelContextProtocol.AspNetCore"]);
+        Assert.Equal("7.6.0", packageVersions["OpenIddict.EntityFrameworkCore"]);
         Assert.Equal("7.6.0", packageVersions["OpenIddict.Server.AspNetCore"]);
+        Assert.Equal("7.6.0", packageVersions["OpenIddict.Validation.AspNetCore"]);
+        Assert.Equal("7.6.0", packageVersions["OpenIddict.Validation.ServerIntegration"]);
         Assert.Equal("16.3.0", packageVersions["YamlDotNet"]);
         Assert.Equal("17.14.1", packageVersions["Microsoft.NET.Test.Sdk"]);
         Assert.Equal("2.9.3", packageVersions["xunit"]);
@@ -67,13 +70,15 @@ public sealed class ScaffoldConfigurationTests
 
         Assert.Equal(["JsonSchema.Net", "Markdig", "YamlDotNet"], ReadPackageReferenceNames("TheSqlODataMcp.Core.csproj").Order());
         Assert.Equal(
-            ["Microsoft.EntityFrameworkCore.Design", "Microsoft.EntityFrameworkCore.Sqlite"],
+            ["Microsoft.EntityFrameworkCore.Design", "Microsoft.EntityFrameworkCore.Sqlite", "OpenIddict.EntityFrameworkCore"],
             ReadPackageReferenceNames("TheSqlODataMcp.Persistence.csproj").Order());
         Assert.Equal(
             ["Microsoft.AspNetCore.OData", "ModelContextProtocol.AspNetCore"],
             ReadPackageReferenceNames("TheSqlODataMcp.Protocols.csproj").Order());
         Assert.Equal(["Microsoft.Data.SqlClient"], ReadPackageReferenceNames("TheSqlODataMcp.SqlServer.csproj").Order());
-        Assert.Equal(["OpenIddict.Server.AspNetCore"], ReadPackageReferenceNames("TheSqlODataMcp.Web.csproj").Order());
+        Assert.Equal(
+            ["OpenIddict.Server.AspNetCore", "OpenIddict.Validation.AspNetCore", "OpenIddict.Validation.ServerIntegration"],
+            ReadPackageReferenceNames("TheSqlODataMcp.Web.csproj").Order());
     }
 
     private static Dictionary<string, string> ReadPackageVersions(string fileName)

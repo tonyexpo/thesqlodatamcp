@@ -40,6 +40,14 @@ internal sealed class GatewayTestHost : WebApplicationFactory<Program>
 
     public LogCapture Logs => capture;
 
+    /// <summary>Disposes the host and closes pooled SQLite connections so a WAL-mode store is checkpointed into its main file.</summary>
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        GC.SuppressFinalize(this);
+    }
+
     /// <summary>Optional service replacements applied after the host's own registrations (set before the first request).</summary>
     public Action<IServiceCollection>? ServiceOverrides { get; set; }
 
@@ -203,6 +211,18 @@ internal static class TestCatalogWithHidden
                 new CatalogRelationship("FK_Orders_Secret", new PhysicalObjectIdentity("sales", "Secrets"), [new RelationshipFieldPair("SecretId", "SecretId")]),
             ]);
         return new TechnicalCatalog("1.0", "fixture", [customers, secrets, orders]);
+    }
+
+    /// <summary>The same catalog plus one more table, to prove a refresh picks up source changes.</summary>
+    public static TechnicalCatalog CreateWithExtraTable(string table)
+    {
+        var baseline = Create();
+        var extra = new TechnicalEntity(
+            new PhysicalObjectIdentity("sales", table),
+            CatalogObjectKind.Table,
+            [new TechnicalField(table + "Id", 0, CanonicalScalarType.Int32, new ProviderTypeDetails("int", "int"), isNullable: false)],
+            [new CatalogKey("PK_" + table, [table + "Id"], isPrimary: true)]);
+        return new TechnicalCatalog("1.0", "fixture", [.. baseline.Entities, extra]);
     }
 
     public const string HideSecretsOverlay = "---\ncatalogVersion: \"1.0\"\nname: \"Internal catalog name Secrets\"\ndescription: \"Internal narrative about Secrets\"\npublicGuide: \"Ask about customers and orders.\"\nentities:\n  - source: \"sales.Secrets\"\n    exposed: false\n---\n# Catalog\n";

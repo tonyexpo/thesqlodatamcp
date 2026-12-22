@@ -215,6 +215,59 @@ public sealed class CatalogMergerTests
     }
 
     [Fact]
+    public void AnOverlayRelationshipCannotReuseTheNameOfADiscoveredForeignKey()
+    {
+        var catalog = CreateCatalog();
+        var overlay = new SemanticOverlay(
+            "1.0",
+            [
+                new SemanticOverlayEntity(
+                    new PhysicalObjectIdentity("sales", "InvoiceHeader"),
+                    relationships:
+                    [
+                        new KeyValuePair<string, SemanticOverlayRelationship>(
+                            "FK_Invoices_Customer",
+                            new SemanticOverlayRelationship(
+                                new PhysicalObjectIdentity("sales", "Customers"),
+                                [new SemanticOverlayJoinFieldPair("CustomerId", "CustomerId")],
+                                SemanticOverlayCardinality.ManyToOne,
+                                "Same name, different meaning")),
+                    ]),
+            ]);
+
+        var result = CatalogMerger.Merge(catalog, overlay);
+
+        Assert.False(result.Succeeded);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(CatalogMergeErrorCodes.RelationshipNameCollision, error.Code);
+        Assert.Equal("$.entities[0].relationships.FK_Invoices_Customer", error.Path);
+    }
+
+    [Fact]
+    public void RelationshipNamesAreComparedCaseSensitivelyLikeTheBinder()
+    {
+        var catalog = CreateCatalog();
+        var overlay = new SemanticOverlay(
+            "1.0",
+            [
+                new SemanticOverlayEntity(
+                    new PhysicalObjectIdentity("sales", "InvoiceHeader"),
+                    relationships:
+                    [
+                        new KeyValuePair<string, SemanticOverlayRelationship>(
+                            "fk_invoices_customer",
+                            new SemanticOverlayRelationship(
+                                new PhysicalObjectIdentity("sales", "Customers"),
+                                [new SemanticOverlayJoinFieldPair("CustomerId", "CustomerId")],
+                                SemanticOverlayCardinality.ManyToOne,
+                                "Differs only by case")),
+                    ]),
+            ]);
+
+        Assert.True(CatalogMerger.Merge(catalog, overlay).Succeeded);
+    }
+
+    [Fact]
     public void ODataKeyFieldDuplicateIsRejected()
     {
         var catalog = CreateCatalog();

@@ -34,10 +34,34 @@ public sealed class SqlServerTechnicalCatalogSource : ITechnicalCatalogSource
         {
             // Never include the connection string: the provider message may name the server/database but
             // must not carry credentials, and the host logs only the exception type at warning level.
+            var (code, permanent) = Classify(exception);
             throw new CatalogSourceUnavailableException(
                 "The SQL Server source could not be introspected. See the inner exception for the provider detail.",
-                exception);
+                exception,
+                code,
+                permanent);
         }
+    }
+
+    /// <summary>
+    /// Separates failures an operator must fix (the identity is rejected or lacks a permission) from transient
+    /// connectivity, walking the whole exception chain for provider error numbers.
+    /// </summary>
+    internal static (string Code, bool Permanent) Classify(Exception exception)
+    {
+        var numbers = new List<int>();
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is SqlException sql)
+            {
+                foreach (SqlError error in sql.Errors)
+                {
+                    numbers.Add(error.Number);
+                }
+            }
+        }
+
+        return SqlServerSourceErrors.Classify(numbers);
     }
 
     private static bool IsUnavailable(Exception exception) => exception switch

@@ -75,6 +75,15 @@ public static class CatalogMerger
                     continue;
                 }
 
+                if (physicalEntity.Relationships.Any(discovered => string.Equals(discovered.Name, relationshipName, StringComparison.Ordinal)))
+                {
+                    errors.Add(new SemanticOverlayValidationError(
+                        CatalogMergeErrorCodes.RelationshipNameCollision,
+                        $"{entityPath}.relationships.{relationshipName}",
+                        $"The overlay relationship '{relationshipName}' has the same name as a foreign-key relationship discovered on '{overlayEntity.Source}'; rename the overlay relationship."));
+                    continue;
+                }
+
                 ValidateRelationship(entityPath, relationshipName, relationship, overlayEntity.Source, physicalFieldNames, catalogByIdentity, errors);
             }
 

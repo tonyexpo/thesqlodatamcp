@@ -67,9 +67,10 @@ public static class JsonApiEndpoints
 
             await handler(context, snapshot).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        catch (Exception ex) when (context.RequestAborted.IsCancellationRequested
+            && ex is OperationCanceledException or System.IO.IOException)
         {
-            // The client went away; there is nobody to answer.
+            // The client went away (including a reset while the body was being read); there is nobody to answer.
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -78,6 +79,11 @@ public static class JsonApiEndpoints
             {
                 context.Response.Clear();
                 context.Response.Headers.CacheControl = "no-store";
+                if (path.StartsWith("/api/v1/query", StringComparison.Ordinal))
+                {
+                    context.Response.Headers["Accept-Query"] = JsonApiMediaTypes.AcceptQuery;
+                }
+
                 await JsonApiProblems.WriteAsync(context, "server.error", "The request could not be processed.").ConfigureAwait(false);
             }
         }
@@ -176,7 +182,7 @@ public static class JsonApiEndpoints
         if (!result.Succeeded)
         {
             var first = result.Errors[0];
-            var category = JsonApiProblems.StatusFor(first.Code) >= 500 ? "execution" : "validation";
+            var category = Categorize(first.Code);
             if (category == "execution")
             {
                 JsonApiLog.QueryFailed(logger, context.TraceIdentifier, method, queryClass, category, first.Code, snapshot.RevisionId);
@@ -193,6 +199,22 @@ public static class JsonApiEndpoints
         var envelope = result.Result!;
         JsonApiLog.QueryCompleted(logger, context.TraceIdentifier, method, queryClass, entityCount, envelope.Rows.Count, envelope.Metadata.DurationMs, snapshot.RevisionId);
         await WriteJsonAsync(context, StatusCodes.Status200OK, writer => JsonApiWriters.WriteEnvelope(writer, envelope, snapshot.RevisionId)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// "execution" for source or engine failures (logged as failures), "cancelled" for caller-driven cancellation and
+    /// "validation" for everything the caller can fix (logged as rejections).
+    /// </summary>
+    internal static string Categorize(string code)
+    {
+        if (string.Equals(code, "execution.cancelled", StringComparison.Ordinal))
+        {
+            return "cancelled";
+        }
+
+        return code.StartsWith("execution.", StringComparison.Ordinal) || JsonApiProblems.StatusFor(code) >= 500
+            ? "execution"
+            : "validation";
     }
 
     private static string ClassName(QueryClass queryClass) => queryClass == QueryClass.Analytical ? "analytical" : "entity";
