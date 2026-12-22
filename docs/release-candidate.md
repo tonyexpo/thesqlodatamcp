@@ -11,11 +11,11 @@ Related: [release notes](release-notes.md), [capabilities](capabilities.md), [cl
 | Item | Value |
 | --- | --- |
 | Version | `1.0.0-rc.1` (archive names `thesqlodatamcp-1.0.0-rc.1-linux-x64.tar.gz` and `…-win-x64.zip`) |
-| Frozen source commit | `3ff2caadf28f5d1edaa78c775e3afc4ef9cac486` |
+| Frozen source commit | `aafee77d62a4747dbb5d04828fd36e6ee0d25445` |
 | Branch | `claude/inspiring-cannon-x2874p` (Milestone 6 delivery) |
 | SDK and runtime | .NET SDK 10.0.116 (`global.json` 10.0.110 `latestPatch`), self-contained runtime bundled in the archives |
-| Linux archive SHA-256 | `0293fbc5fbff72336844663ee5b1447db4493c51d2fbe754cd6bbe21d5f27ad7` |
-| Windows archive SHA-256 | `6fd39c02a94f107fd0ec3b03a69e5b77ab61c9db869025c7c0626f9e1cb0db64` |
+| Linux archive SHA-256 | `f863ec4cc61e504b61f812c27559a206996d7edcd250b0a5e2ea0f3f091450b4` |
+| Windows archive SHA-256 | `727f6ee1be1a4bd505e6fba1dd18e787fbff9f0f5bcdfd3a0f992d48484152cd` |
 | Reproducibility | `eng/publish-artifacts.sh 1.0.0-rc.1` run twice from the clean clone produced identical `SHA256SUMS` |
 
 Only `docs/security.md`, `docs/odata.md`, `docs/cqm.md`, `docs/capabilities.md`, `docs/release-notes.md` and the guides are
@@ -25,6 +25,10 @@ the assemblies, so a rebuild at a different commit (a merge commit, a tag) gives
 the archives recorded here, or rebuild from the tagged commit and record the new hashes before release.
 
 ## Suites run on a clean clone of the frozen commit
+
+The full suites ran on `3ff2caadf28f5d1edaa78c775e3afc4ef9cac486`. The frozen commit differs from it only in six Markdown
+files (no code, test or script); build, formatter, Markdown links, both archives and the Linux smoke were rerun on the frozen
+commit, and the adversarial QA round 2 passed on `82a3a70`, which differs from `3ff2caa` only in this record.
 
 | Gate | Result |
 | --- | --- |
