@@ -13,6 +13,7 @@ builder.Services.AddGatewayHosting(builder.Configuration, builder.Environment.Co
 
 var app = builder.Build();
 
+app.UseGatewayExceptionHandling();
 app.UseForwardedHeaders();
 app.UseRateLimiter();
 app.UseGatewayAuthentication();

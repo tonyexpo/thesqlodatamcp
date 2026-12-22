@@ -54,6 +54,15 @@ internal static partial class GatewayLog
     [LoggerMessage(EventId = 1016, Level = LogLevel.Warning, Message = "The security store is unavailable ({ExceptionType}); OAuth and the backoffice stay unavailable and initialization retries in {Seconds} seconds.")]
     public static partial void SecurityStoreUnavailable(ILogger logger, string exceptionType, int seconds);
 
+    [LoggerMessage(EventId = 1032, Level = LogLevel.Error, Message = "An unhandled error ended a request ({ExceptionType}); control store failure: {StoreFailure}.")]
+    public static partial void UnhandledRequestFailure(ILogger logger, string exceptionType, bool storeFailure);
+
+    [LoggerMessage(EventId = 1030, Level = LogLevel.Error, Message = "The control store cannot start: {Reason}. Fix the deployment (see the operations guide); initialization retries in {Seconds} seconds.")]
+    public static partial void SecurityStoreBlocked(ILogger logger, string reason, int seconds);
+
+    [LoggerMessage(EventId = 1031, Level = LogLevel.Information, Message = "Using the control store at {Path}.")]
+    public static partial void ControlStoreLocation(ILogger logger, string path);
+
     [LoggerMessage(EventId = 1017, Level = LogLevel.Information, Message = "Dynamic client registered with {RedirectUris} redirect URI(s).")]
     public static partial void ClientRegistered(ILogger logger, int redirectUris);
 

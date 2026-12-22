@@ -154,7 +154,11 @@ public sealed class SecurityStoreHostTests
         var state = host.Services.GetRequiredService<GatewayControlStoreState>();
         Assert.False(state.IsReady);
         Assert.False(host.Services.GetRequiredService<GatewayCryptoKeyRing>().IsLoaded);
-        Assert.Contains(host.Logs.Messages, message => message.Contains("security store is unavailable", StringComparison.Ordinal));
+        Assert.Contains(host.Logs.Messages, message => message.Contains("security-key-mismatch", StringComparison.Ordinal));
+        Assert.False(File.Exists(restored.DatabasePath + ".keys"), "A new key file must never be created over existing encrypted state.");
+        var ready = await client.GetAsync("/health/ready");
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, ready.StatusCode);
+        Assert.Contains("security-key-mismatch", await ready.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
         await using var scope = host.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<TheSqlODataMcp.Persistence.CatalogStore.ControlStoreDbContext>();

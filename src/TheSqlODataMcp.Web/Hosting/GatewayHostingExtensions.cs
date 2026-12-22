@@ -65,6 +65,8 @@ public static class GatewayHostingExtensions
         services.AddSingleton<GatewayControlStoreState>();
         services.AddSingleton<GatewayCryptoKeyRing>();
         services.AddSingleton<GatewayKeyMaterialHolder>();
+        services.AddSingleton<ControlStoreInstanceLock>();
+        services.AddSingleton<ControlStoreHealth>();
         services.AddScoped<ApprovalTokenStore>();
         services.AddScoped<AdminAuditStore>();
 
@@ -200,15 +202,26 @@ public static class GatewayHealthEndpoints
             return Results.Json(new { status = "live" });
         });
 
-        endpoints.MapGet("/health/ready", (HttpContext context) =>
+        endpoints.MapGet("/health/ready", async (HttpContext context) =>
         {
             var readiness = context.RequestServices.GetRequiredService<GatewayReadiness>();
             var current = readiness.Current;
             context.Response.Headers.CacheControl = "no-store";
 
-            if (current.IsReady && !context.RequestServices.GetRequiredService<GatewayControlStoreState>().IsReady)
+            var controlStore = context.RequestServices.GetRequiredService<GatewayControlStoreState>();
+            if (!controlStore.IsReady && controlStore.FailureReason is { } blocked)
+            {
+                // An operator-actionable failure (wrong key, newer database, second instance) is reported whatever the catalog says.
+                current = current with { IsReady = false, Status = "not-ready", Reason = blocked };
+            }
+            else if (current.IsReady && !controlStore.IsReady)
             {
                 current = current with { IsReady = false, Status = "not-ready", Reason = GatewayReadinessReasons.SecurityStoreStarting };
+            }
+
+            if (current.IsReady && !await context.RequestServices.GetRequiredService<ControlStoreHealth>().IsHealthyAsync(context.RequestAborted).ConfigureAwait(false))
+            {
+                current = current with { IsReady = false, Status = "not-ready", Reason = GatewayReadinessReasons.ControlStoreUnavailable };
             }
 
             return current.IsReady

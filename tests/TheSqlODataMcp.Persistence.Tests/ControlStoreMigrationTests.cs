@@ -56,6 +56,54 @@ public sealed class ControlStoreMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task AFreshOrphanLockIsWaitedOutAndThenRemovedInsteadOfSpinningForever()
+    {
+        var realNow = DateTimeOffset.UtcNow;
+        SeedLock(realNow - ControlStoreMigration.StaleLockAge + TimeSpan.FromSeconds(2));
+        await using var context = NewContext();
+        using var cancellation = new CancellationTokenSource(Limit);
+
+        await ControlStoreMigration.MigrateAsync(context, realNow, TimeProvider.System, cancellation.Token).WaitAsync(Limit);
+
+        Assert.Empty(await context.Database.GetPendingMigrationsAsync());
+        Assert.Equal(0, LockRows());
+    }
+
+    [Fact]
+    public async Task WaitingForAFreshLockHonoursCancellationAndNeverMigrates()
+    {
+        var realNow = DateTimeOffset.UtcNow;
+        SeedLock(realNow);
+        await using var context = NewContext();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ControlStoreMigration.MigrateAsync(context, realNow, TimeProvider.System, cancellation.Token));
+
+        Assert.Equal(1, LockRows());
+        Assert.NotEmpty(await context.Database.GetPendingMigrationsAsync());
+    }
+
+    [Fact]
+    public async Task ADatabaseMigratedByANewerGatewayIsRefusedWhetherOrNotAnythingIsPending()
+    {
+        await using (var context = NewContext())
+        {
+            await ControlStoreMigration.MigrateAsync(context, Now, CancellationToken.None);
+        }
+
+        await using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO \"__EFMigrationsHistory\" (\"MigrationId\", \"ProductVersion\") VALUES ('29990101000000_FromTheFuture', '99.0.0')";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await using var again = NewContext();
+        await Assert.ThrowsAsync<ControlStoreNewerThanBinaryException>(() => ControlStoreMigration.MigrateAsync(again, Now, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task ConcurrentMigratorsOnOneStoreAllComplete()
     {
         using var cancellation = new CancellationTokenSource(Limit);

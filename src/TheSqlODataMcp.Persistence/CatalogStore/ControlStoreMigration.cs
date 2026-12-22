@@ -17,20 +17,44 @@ public static class ControlStoreMigration
     private const string TimestampFormat = "yyyy-MM-dd HH:mm:ss.fffffffzzz";
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    public static async Task MigrateAsync(ControlStoreDbContext dbContext, DateTimeOffset now, CancellationToken cancellationToken)
+    public static Task MigrateAsync(ControlStoreDbContext dbContext, DateTimeOffset now, CancellationToken cancellationToken) =>
+        MigrateAsync(dbContext, now, clock: null, cancellationToken);
+
+    /// <param name="dbContext">The control store context.</param>
+    /// <param name="now">The current time, used for the first stale-lock check.</param>
+    /// <param name="clock">Advances while a fresh orphan lock ages out; the system clock when null.</param>
+    /// <param name="cancellationToken">Cancels the wait for a lock to age out, never a migration that already started.</param>
+    /// <exception cref="ControlStoreNewerThanBinaryException">The database has applied migrations this binary does not know.</exception>
+    public static async Task MigrateAsync(ControlStoreDbContext dbContext, DateTimeOffset now, TimeProvider? clock, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
+        clock ??= TimeProvider.System;
 
         await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // A database migrated by a newer gateway is refused whether or not anything is pending for this binary.
+            var applied = await dbContext.Database.GetAppliedMigrationsAsync(cancellationToken).ConfigureAwait(false);
+            var known = dbContext.Database.GetMigrations().ToHashSet(StringComparer.Ordinal);
+            if (applied.Any(migration => !known.Contains(migration)))
+            {
+                throw new ControlStoreNewerThanBinaryException();
+            }
+
             var pending = await dbContext.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false);
             if (!pending.Any())
             {
                 return;
             }
 
-            await RemoveStaleLockAsync(dbContext, now, cancellationToken).ConfigureAwait(false);
+            // EF's migrator polls its lock row forever. A row left by a crashed migrator is removed once it is older than
+            // StaleLockAge; a fresh orphan (a crash seconds ago) is waited out here instead of spinning inside EF.
+            var checkAt = now;
+            while (!await RemoveStaleLockAsync(dbContext, checkAt, cancellationToken).ConfigureAwait(false))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), clock, cancellationToken).ConfigureAwait(false);
+                checkAt = clock.GetUtcNow();
+            }
 
             // Deliberately not cancellable once started: abandoning EF mid-migration would leave its lock row behind.
             await dbContext.Database.MigrateAsync(CancellationToken.None).ConfigureAwait(false);
@@ -78,7 +102,8 @@ public static class ControlStoreMigration
         }
     }
 
-    private static async Task RemoveStaleLockAsync(ControlStoreDbContext dbContext, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>Removes lock rows older than <see cref="StaleLockAge"/>; returns false while a younger row is still there.</summary>
+    private static async Task<bool> RemoveStaleLockAsync(ControlStoreDbContext dbContext, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var cutoff = (now - StaleLockAge).ToUniversalTime().ToString(TimestampFormat, CultureInfo.InvariantCulture);
         // The table only exists after a previous migrator started; a missing table means there is nothing to remove.
@@ -88,13 +113,18 @@ public static class ControlStoreMigration
             .ConfigureAwait(false);
         if (exists == 0)
         {
-            return;
+            return true;
         }
 
 #pragma warning disable EF1002 // The table name is a constant; the timestamp is a parameter.
         await dbContext.Database
             .ExecuteSqlInterpolatedAsync($"DELETE FROM \"__EFMigrationsLock\" WHERE \"Timestamp\" < {cutoff}", cancellationToken)
             .ConfigureAwait(false);
+        var remaining = await dbContext.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM \"__EFMigrationsLock\"")
+            .SingleAsync(cancellationToken)
+            .ConfigureAwait(false);
 #pragma warning restore EF1002
+        return remaining == 0;
     }
 }
