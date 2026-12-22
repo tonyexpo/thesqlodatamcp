@@ -73,7 +73,7 @@ public sealed class AdminSessionRegistry(TimeProvider timeProvider)
 }
 
 /// <summary>Configures the backoffice cookie: short, absolute, HttpOnly, SameSite=Strict, scoped to <c>/admin</c>.</summary>
-internal sealed class AdminCookieSetup(TimeProvider timeProvider, AdminSessionRegistry sessions) : IConfigureNamedOptions<CookieAuthenticationOptions>
+internal sealed class AdminCookieSetup(TimeProvider timeProvider, AdminSessionRegistry sessions, GatewaySettings settings) : IConfigureNamedOptions<CookieAuthenticationOptions>
 {
     public void Configure(string? name, CookieAuthenticationOptions options)
     {
@@ -87,7 +87,7 @@ internal sealed class AdminCookieSetup(TimeProvider timeProvider, AdminSessionRe
         options.Cookie.Path = AdminAccess.BasePath;
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Strict;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.Cookie.SecurePolicy = TheSqlODataMcp.Web.Hosting.OAuth.OAuthHostingExtensions.CookieSecurePolicyFor(settings);
         options.ExpireTimeSpan = TimeSpan.FromMinutes(AdminAccess.SessionMinutes);
         options.SlidingExpiration = false;
         options.LoginPath = AdminAccess.LoginPath;
@@ -132,6 +132,7 @@ public static class AdminHostingExtensions
 
         services.AddSingleton<AdminSessionRegistry>();
         services.AddSingleton<AdminOperationGate>();
+        services.AddSingleton<AdminLoginFailureAudit>();
         services.AddSingleton<IConfigureOptions<CookieAuthenticationOptions>, AdminCookieSetup>();
         services.AddScoped<AdminOperations>();
         services.AddAuthentication().AddCookie(AdminAccess.Scheme);

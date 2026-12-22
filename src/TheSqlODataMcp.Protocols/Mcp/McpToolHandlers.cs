@@ -639,5 +639,17 @@ internal static class McpToolHandlers
         writer.WriteEndArray();
     }
 
-    private static string Truncate(string text) => text.Length <= 64 ? text : text[..64];
+    private static string Truncate(string text)
+    {
+        // Caller-controlled text that reaches an exception message (and so a log line): bounded, and with control
+        // characters (CR/LF/escape) replaced so it cannot forge log entries.
+        var bounded = text.Length <= 64 ? text : text[..64];
+        return string.Create(bounded.Length, bounded, static (span, source) =>
+        {
+            for (var index = 0; index < source.Length; index++)
+            {
+                span[index] = char.IsControl(source[index]) ? ' ' : source[index];
+            }
+        });
+    }
 }

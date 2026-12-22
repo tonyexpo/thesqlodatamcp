@@ -294,7 +294,7 @@ public static class OAuthEndpoints
         body.Append("<p><button type=\"submit\" name=\"").Append(DecisionField).Append("\" value=\"approve\">Approve</button> ");
         body.Append("<button class=\"secondary\" type=\"submit\" name=\"").Append(DecisionField).Append("\" value=\"deny\" formnovalidate>Deny</button></p>");
         body.Append("</form><p class=\"muted\">Ask the gateway administrator for an approval token. It never gives direct access to data.</p>");
-        return Page("Authorize access", body.ToString());
+        return Page("Authorize access", body.ToString(), contentSecurityPolicy: HtmlPage.ContentSecurityPolicyForRedirect(request.RedirectUri));
     }
 
     private static string[] Values(OpenIddictParameter parameter) =>

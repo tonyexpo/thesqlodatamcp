@@ -25,9 +25,20 @@ public static class HtmlPage
 
     private static readonly string StyleHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(Stylesheet)));
 
-    /// <summary>The content security policy for every page: no script, no external resource, no framing, no form posts elsewhere.</summary>
-    public static string ContentSecurityPolicy { get; } =
+    private static readonly string PolicyWithoutFormAction =
         $"default-src 'none'; style-src 'sha256-{StyleHash}'; base-uri 'none'; frame-ancestors 'none'";
+
+    /// <summary>The content security policy for every page: no script, no external resource, no framing, forms post only to this origin.</summary>
+    public static string ContentSecurityPolicy { get; } = PolicyWithoutFormAction + "; form-action 'self'";
+
+    /// <summary>
+    /// The consent page posts to this origin, which answers with a redirect to the client's own redirect address. Browsers
+    /// that check redirects against <c>form-action</c> need that one origin as well, and nothing else.
+    /// </summary>
+    public static string ContentSecurityPolicyForRedirect(string? redirectUri) =>
+        Uri.TryCreate(redirectUri, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.UserInfo.Length == 0
+            ? PolicyWithoutFormAction + "; form-action 'self' " + uri.GetLeftPart(UriPartial.Authority)
+            : ContentSecurityPolicy;
 
     /// <summary>HTML-encodes any value, including null.</summary>
     public static string Html(object? value) =>
@@ -38,8 +49,8 @@ public static class HtmlPage
         + "<meta name=\"robots\" content=\"noindex,nofollow\"><title>" + Html(title) + "</title><style>" + Stylesheet + "</style></head><body><main>"
         + bodyHtml + "</main></body></html>";
 
-    public static IResult Page(string title, string bodyHtml, int statusCode = StatusCodes.Status200OK) =>
-        new HtmlResult(Render(title, bodyHtml), statusCode);
+    public static IResult Page(string title, string bodyHtml, int statusCode = StatusCodes.Status200OK, string? contentSecurityPolicy = null) =>
+        new HtmlResult(Render(title, bodyHtml), statusCode, contentSecurityPolicy);
 
     /// <summary>Applies the security headers every sensitive response carries.</summary>
     public static void ApplySecurityHeaders(HttpResponse response)
@@ -53,12 +64,17 @@ public static class HtmlPage
         response.Headers["Referrer-Policy"] = "no-referrer";
     }
 
-    private sealed class HtmlResult(string html, int statusCode) : IResult
+    private sealed class HtmlResult(string html, int statusCode, string? contentSecurityPolicy) : IResult
     {
         public async Task ExecuteAsync(HttpContext httpContext)
         {
             ArgumentNullException.ThrowIfNull(httpContext);
             ApplySecurityHeaders(httpContext.Response);
+            if (contentSecurityPolicy is not null)
+            {
+                httpContext.Response.Headers["Content-Security-Policy"] = contentSecurityPolicy;
+            }
+
             httpContext.Response.StatusCode = statusCode;
             httpContext.Response.ContentType = "text/html; charset=utf-8";
             await httpContext.Response.WriteAsync(html, httpContext.RequestAborted).ConfigureAwait(false);

@@ -47,7 +47,12 @@ public static class OAuthHostingExtensions
             .AddValidation(validation =>
             {
                 validation.UseLocalServer();
-                validation.UseAspNetCore();
+                // Bearer tokens are read from the Authorization header only (RFC 9728 metadata advertises "header"). The
+                // query-string and form-body forms would put a token into request targets, proxy logs and referrers, and
+                // the form form makes the server read an anonymous request body before authentication.
+                validation.UseAspNetCore()
+                    .DisableAccessTokenExtractionFromQueryString()
+                    .DisableAccessTokenExtractionFromBodyForm();
                 validation.EnableAuthorizationEntryValidation();
                 validation.EnableTokenEntryValidation();
             });
@@ -68,6 +73,10 @@ public static class OAuthHostingExtensions
             options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
             options.FormFieldName = OAuthEndpoints.AntiforgeryFormField;
         });
+        // The antiforgery cookie stays SameAsRequest on purpose: ASP.NET Core's antiforgery service throws when its cookie is
+        // required to be Secure and the request it sees is http, which is exactly what an app behind a TLS-terminating proxy
+        // without trusted forwarded headers sees. The cookie is HttpOnly, SameSite=Strict, carries no session and is only a
+        // double-submit token; the session cookie below is the one that is always Secure under an https public URL.
 
         services.AddRateLimiter(options =>
         {
@@ -81,7 +90,7 @@ public static class OAuthHostingExtensions
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(static context =>
             {
                 var path = context.Request.Path;
-                var client = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                var client = ClientAddress.Key(context.Connection.RemoteIpAddress);
                 if (HttpMethods.IsPost(context.Request.Method))
                 {
                     if (path.StartsWithSegments(AdminAccess.LoginPath, StringComparison.OrdinalIgnoreCase))
@@ -112,6 +121,10 @@ public static class OAuthHostingExtensions
 
         return services;
     }
+
+    /// <summary>Always when the public URL is https; the request scheme only for the loopback/development http modes.</summary>
+    public static CookieSecurePolicy CookieSecurePolicyFor(GatewaySettings settings) =>
+        settings.PublicBaseUrl is { Scheme: "https" } ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
 
     private static RateLimitPartition<string> Window(string key, int permits, TimeSpan window) =>
         RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions

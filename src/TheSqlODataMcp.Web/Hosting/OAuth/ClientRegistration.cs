@@ -22,7 +22,7 @@ public sealed record ClientRegistrationResult(int StatusCode, string? Error, str
 /// </summary>
 public sealed class ClientRegistrationService(
     IOpenIddictApplicationManager applications,
-    IOpenIddictAuthorizationManager authorizations,
+    IOpenIddictTokenManager tokens,
     GatewaySettings settings,
     TimeProvider timeProvider,
     ILogger<ClientRegistrationService> logger)
@@ -34,7 +34,21 @@ public sealed class ClientRegistrationService(
     public const string CreatedAtProperty = "gateway.createdAt";
     public const string SourceProperty = "gateway.source";
     public const string SourceDynamic = "dcr";
-    private static readonly TimeSpan UnusedClientAge = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// How long a registration may sit without ever being used to obtain a token. Long enough for a person to finish the
+    /// consent page, short enough that an anonymous caller cannot hold the registration slots for long.
+    /// </summary>
+    internal static readonly TimeSpan UnusedClientAge = TimeSpan.FromMinutes(15);
+
+    /// <summary>Exposed so tests advance a clock by exactly the policy, not a copy of it.</summary>
+    public static TimeSpan UnusedClientAgeForTests => UnusedClientAge;
+
+    private static readonly TimeSpan PruneInterval = TimeSpan.FromSeconds(30);
+
+    // v1 is one process (SQLite control store), so a process-wide gate makes count-prune-count-create atomic.
+    private static readonly SemaphoreSlim RegistrationGate = new(1, 1);
+    private static long lastPruneTicks = long.MinValue;
 
     public async Task<ClientRegistrationResult> RegisterAsync(JsonElement body, CancellationToken cancellationToken)
     {
@@ -85,9 +99,39 @@ public sealed class ClientRegistrationService(
         }
 
         var now = timeProvider.GetUtcNow();
+        await RegistrationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await RegisterCoreAsync(now, baseUrl, name, redirects, grants, responses, scopes, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            RegistrationGate.Release();
+        }
+    }
+
+    private async Task<ClientRegistrationResult> RegisterCoreAsync(
+        DateTimeOffset now,
+        Uri baseUrl,
+        string name,
+        List<string> redirects,
+        IReadOnlyList<string> grants,
+        IReadOnlyList<string> responses,
+        IReadOnlyList<string> scopes,
+        CancellationToken cancellationToken)
+    {
         if (await applications.CountAsync(cancellationToken).ConfigureAwait(false) >= settings.OAuth.DynamicRegistrationLimit)
         {
-            await PruneUnusedAsync(now, cancellationToken).ConfigureAwait(false);
+            // The scan is linear in the number of clients and an anonymous caller can trigger it, so it runs at most
+            // once per interval; between runs a full table simply answers 429.
+            var nowTicks = now.UtcTicks;
+            var last = Interlocked.Read(ref lastPruneTicks);
+            if (last == long.MinValue || nowTicks - last >= PruneInterval.Ticks)
+            {
+                Interlocked.Exchange(ref lastPruneTicks, nowTicks);
+                await PruneUnusedAsync(now, cancellationToken).ConfigureAwait(false);
+            }
+
             if (await applications.CountAsync(cancellationToken).ConfigureAwait(false) >= settings.OAuth.DynamicRegistrationLimit)
             {
                 GatewayLog.RegistrationLimitReached(logger, settings.OAuth.DynamicRegistrationLimit);
@@ -158,7 +202,10 @@ public sealed class ClientRegistrationService(
             });
     }
 
-    /// <summary>Deletes dynamically registered clients that never completed an authorization and are older than an hour.</summary>
+    /// <summary>
+    /// Deletes dynamically registered clients that never obtained a token and are older than <see cref="UnusedClientAge"/>.
+    /// A client that was approved but never exchanged its code holds a slot just as long as one that was never approved.
+    /// </summary>
     public async Task<int> PruneUnusedAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         var removed = 0;
@@ -180,15 +227,15 @@ public sealed class ClientRegistrationService(
         foreach (var application in candidates)
         {
             var id = await applications.GetIdAsync(application, cancellationToken).ConfigureAwait(false);
-            var hasAuthorization = false;
-            await foreach (var authorization in authorizations.FindByApplicationIdAsync(id!, cancellationToken).ConfigureAwait(false))
+            var hasToken = false;
+            await foreach (var token in tokens.FindByApplicationIdAsync(id!, cancellationToken).ConfigureAwait(false))
             {
-                _ = authorization;
-                hasAuthorization = true;
+                _ = token;
+                hasToken = true;
                 break;
             }
 
-            if (!hasAuthorization)
+            if (!hasToken)
             {
                 await applications.DeleteAsync(application, cancellationToken).ConfigureAwait(false);
                 removed++;
@@ -235,7 +282,7 @@ public sealed class ClientRegistrationService(
         foreach (var character in value)
         {
             var category = char.GetUnicodeCategory(character);
-            if (category is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator
+            if (IsInvisiblePlaceholder(character) || category is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator
                 or UnicodeCategory.ParagraphSeparator or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned
                 or UnicodeCategory.Surrogate)
             {
@@ -252,8 +299,14 @@ public sealed class ClientRegistrationService(
             previousSpace = isSpace;
         }
 
-        return builder.ToString().Trim();
+        var result = builder.ToString().Trim();
+        // A name made only of punctuation or look-alike blanks would render as an empty heading on the consent page.
+        return result.Any(char.IsLetterOrDigit) ? result : string.Empty;
     }
+
+    /// <summary>Code points that render as blank but are letters or symbols to Unicode (Hangul fillers, braille blank).</summary>
+    private static bool IsInvisiblePlaceholder(char character) =>
+        character is '\u115F' or '\u1160' or '\u3164' or '\uFFA0' or '\u2800' or '\u180E';
 
     private static List<string> ReadRedirectUris(JsonElement body, out string? error)
     {

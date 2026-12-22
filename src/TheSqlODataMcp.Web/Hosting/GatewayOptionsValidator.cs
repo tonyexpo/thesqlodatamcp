@@ -337,6 +337,10 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
         }
     }
 
+    private const int MinimumAdminTokenDistinctCharacters = 10;
+
+    private static readonly string[] WeakAdminTokenFragments = ["changeme", "change-me", "password", "passw0rd", "qwerty", "letmein"];
+
     private static void ValidateAdmin(AdminSection admin, List<string> errors)
     {
         var token = admin.BootstrapToken;
@@ -353,6 +357,12 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
         else if (token.Length is < MinimumAdminTokenLength or > MaximumAdminTokenLength)
         {
             errors.Add($"Admin:BootstrapToken must be between {MinimumAdminTokenLength} and {MaximumAdminTokenLength} characters, or empty to disable admin access.");
+        }
+        else if (token.Distinct().Count() < MinimumAdminTokenDistinctCharacters
+            || WeakAdminTokenFragments.Any(fragment => token.Contains(fragment, StringComparison.OrdinalIgnoreCase)))
+        {
+            // A long but trivially guessable value ("aaaa...", "changemechangeme...") is as good as a placeholder.
+            errors.Add("Admin:BootstrapToken is too predictable; use a randomly generated secret (for example 32 random bytes, base64url) or leave it empty.");
         }
     }
 

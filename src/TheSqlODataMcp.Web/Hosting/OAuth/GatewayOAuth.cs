@@ -53,7 +53,7 @@ public static class GatewayOAuth
         var url = Canonical(publicBaseUrl) + ProtectedResourceMetadataPath;
         foreach (var suffix in new[] { "/mcp", "/api/v1", "/odata" })
         {
-            if (requestPath.StartsWithSegments(suffix, StringComparison.Ordinal))
+            if (requestPath.StartsWithSegments(suffix, StringComparison.OrdinalIgnoreCase))
             {
                 return url + suffix;
             }

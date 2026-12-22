@@ -144,6 +144,19 @@ public sealed class GatewayConfigurationTests
         Assert.Contains("Admin:BootstrapToken", message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    [InlineData("abababababababababababababababababab")]
+    [InlineData("my-changeme-token-for-the-admin-surface")]
+    [InlineData("Password-Password-Password-Password")]
+    public async Task APredictableAdminTokenFailsStartupWithoutEchoingIt(string token)
+    {
+        var message = await CaptureStartupFailureAsync(settings => settings["Admin:BootstrapToken"] = token);
+        Assert.NotNull(message);
+        Assert.Contains("Admin:BootstrapToken", message, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ForwardedHeadersWithoutATrustListFailStartup()
     {

@@ -115,11 +115,15 @@ public static class AdminEndpoints
     {
         var form = await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
         var presented = form[TokenField].ToString();
-        var remote = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var remote = ClientAddress.Key(context.Connection.RemoteIpAddress);
 
         if (!MatchesToken(presented, settings.AdminBootstrapToken!))
         {
-            await operations.AuditAsync("admin-login", "failed", new Dictionary<string, string?> { ["remote"] = remote }, context.RequestAborted).ConfigureAwait(false);
+            var attempts = context.RequestServices.GetRequiredService<AdminLoginFailureAudit>().Record();
+            if (attempts > 0)
+            {
+                await operations.AuditAsync("admin-login", "failed", new Dictionary<string, string?> { ["remote"] = remote, ["attempts"] = attempts.ToString(System.Globalization.CultureInfo.InvariantCulture) }, context.RequestAborted).ConfigureAwait(false);
+            }
             var csrf = context.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context).RequestToken!;
             return Page("Backoffice sign-in", AdminPages.LoginPage(csrf, "Sign-in failed."), StatusCodes.Status401Unauthorized);
         }
