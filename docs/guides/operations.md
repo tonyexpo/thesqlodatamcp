@@ -38,16 +38,16 @@ Unknown sections and keys stop startup.
 | `Catalog:BootstrapMarkdownPath`, `…YamlPath`, `…Mode` | none, none, `ImportIfChanged` | [Catalog authoring](catalog-authoring.md) |
 | `Catalog:RetrySeconds` | 30 | Retry interval for source and control-store startup (1–3600) |
 | `Query:TimeoutSeconds` | 60 | Per-query deadline (1–3600) |
-| `Query:MaxRows` / `MaxPageSize` / `DefaultPageSize` | 10000 / 5000 / 100 | Row caps |
+| `Query:MaxRows` / `MaxPageSize` / `DefaultPageSize` | 10000 / 5000 / 100 | Row caps; `MaxRows` 1–1,000,000, `MaxPageSize` 1–5,000 (published CQM page limit), `DefaultPageSize` positive and ≤ `MaxPageSize` |
 | `Query:MaxResultBytes` | 10485760 | Bytes buffered per query (1 KiB–1 GiB) |
-| `Query:MaxConcurrentQueries` / `MaxQueuedQueries` | 8 / 64 | Execution permits and bounded queue; more is refused as busy. Permits × `MaxResultBytes` must not exceed 1 GiB. |
-| `Query:MaxJoins`, `MaxGroupByFields`, `MaxAggregates`, `MaxExpressionDepth` | 8, 12, 20, 20 | Structural limits |
+| `Query:MaxConcurrentQueries` / `MaxQueuedQueries` | 8 / 64 | Execution permits (1–100) and bounded queue (0–1,000); more is refused as busy. Permits × `MaxResultBytes` must not exceed 1 GiB. |
+| `Query:MaxJoins`, `MaxGroupByFields`, `MaxAggregates`, `MaxExpressionDepth` | 8, 12, 20, 20 | Structural limits: joins 0–8, groupBy 0–12 (published CQM maxima), aggregates 0–256, expression depth 1–31 (the fixed 64-level JSON boundary) |
 | `OAuth:*` | 60 min, 30 days, 100 | [OAuth setup](oauth-setup.md) |
 | `Admin:BootstrapToken` | empty (backoffice off) | 32–512 random characters |
-| `Hosting:PublicBaseUrl` | empty (OAuth and data routes off) | https URL clients use |
+| `Hosting:PublicBaseUrl` | empty (OAuth and data routes off) | ASCII https URL clients use (punycode for an IDN host) |
 | `Hosting:TrustForwardedHeaders`, `TrustedProxies`, `TrustedNetworks`, `ForwardedHeaderLimit` | false, none, none, 1 | Trust `X-Forwarded-*` only from these |
 | `Mcp:AllowedOrigins` | none | Browser origins allowed for MCP |
-| `OData:PageSize` | 1000 | Rows per OData page |
+| `OData:PageSize` | 1000 | Rows per OData page; at most `min(Query:MaxPageSize, Query:MaxRows) - 1` (the adapter reads one probe row) |
 | `Features:JsonApi`, `OData`, `Mcp`, `HttpQueryMethod` | all false | Adapters; switch on what you use |
 
 Kestrel settings (`Kestrel:Endpoints`, limits) and `ASPNETCORE_URLS` are standard ASP.NET Core.
@@ -90,4 +90,5 @@ A first start on an empty directory logs no error-level entries; if you see one,
 ## Supply chain
 
 NuGet audit is on for every build; `THIRD-PARTY-NOTICES.md` lists what ships. Release archives carry a `SHA256SUMS`; verify
-it before installing. `eng/verify-supply-chain.sh` re-checks the dependency graph for known vulnerabilities (needs nuget.org).
+it before installing. `eng/verify-supply-chain.sh` in the source repository (not shipped in the archive) re-checks the
+dependency graph for known vulnerabilities (needs nuget.org).

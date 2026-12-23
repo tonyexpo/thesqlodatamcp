@@ -6,6 +6,10 @@
 --   sqlcmd -S localhost -U sa -C -b -i sample-database.sql \
 --     -v SampleDatabase=GatewaySample ReaderLogin=gateway_reader ReaderPassword="<a strong password>"
 --
+-- ReaderPassword is substituted textually into a SQL string literal: write every single quote as two single quotes
+-- in the passed value (O'Brien is passed as O''Brien). deploy/sample/init-sample.sh performs this escaping
+-- automatically.
+--
 -- It creates the database, two schemas, five tables, one view, a few hundred rows, and a read-only login that
 -- can SELECT from schema [sales] and nothing else. [hr].[Salaries] and [sales].[AuditLog] exist on purpose: the
 -- sample configuration does not include schema [hr] and excludes [sales].[AuditLog], so they never reach a client.

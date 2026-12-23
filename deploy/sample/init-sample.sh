@@ -26,6 +26,8 @@ if [[ "${state}" != "0" ]]; then
     -Q "IF DB_ID(N'GatewaySample') IS NOT NULL BEGIN ALTER DATABASE [GatewaySample] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [GatewaySample]; END; IF EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'gateway_reader') DROP LOGIN [gateway_reader];"
 fi
 
+# sqlcmd substitutes -v values textually into the SQL script; double single quotes so the password stays one literal.
+reader_password_sql="${SAMPLE_READER_PASSWORD//\'/\'\'}"
 "${sqlcmd}" -C -b -S "${server}" -U sa -P "${SAMPLE_SA_PASSWORD}" -i /sample/sample-database.sql \
-  -v SampleDatabase=GatewaySample ReaderLogin=gateway_reader ReaderPassword="${SAMPLE_READER_PASSWORD}"
+  -v SampleDatabase=GatewaySample ReaderLogin=gateway_reader ReaderPassword="${reader_password_sql}"
 echo "sample database GatewaySample created; read-only login: gateway_reader"

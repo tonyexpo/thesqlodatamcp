@@ -33,6 +33,7 @@ public sealed class ScaffoldConfigurationTests
         Assert.Equal("ImportIfChanged", configuration.GetProperty("Catalog").GetProperty("BootstrapMode").GetString());
         Assert.Equal("Strict", configuration.GetProperty("Catalog").GetProperty("ValidationMode").GetString());
         Assert.Equal(10000, configuration.GetProperty("Query").GetProperty("MaxRows").GetInt32());
+        Assert.Equal(64, configuration.GetProperty("Query").GetProperty("MaxQueuedQueries").GetInt32());
         Assert.Equal(100, configuration.GetProperty("OAuth").GetProperty("DynamicRegistrationLimit").GetInt32());
         Assert.Equal(string.Empty, configuration.GetProperty("Admin").GetProperty("BootstrapToken").GetString());
         Assert.Equal(string.Empty, configuration.GetProperty("Hosting").GetProperty("PublicBaseUrl").GetString());

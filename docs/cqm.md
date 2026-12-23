@@ -4,7 +4,7 @@
 
 The Canonical Query Model (CQM) is the one versioned, provider-neutral read-query contract that every protocol adapter produces. MCP, OData, JSON, and HTTP `QUERY` syntax never reaches the SQL Server provider directly.
 
-The normative contract is the strict JSON Schema at [`src/TheSqlODataMcp.Core/Cqm/Schemas/cqm.v1.schema.json`](../src/TheSqlODataMcp.Core/Cqm/Schemas/cqm.v1.schema.json), also exposed at runtime by `CqmSchema.Json` / `CqmJson.SchemaJson`. ADR [0016](./decisions/0016-cqm-v1-contract.md) records the design and its boundaries.
+The normative contract is the strict JSON Schema at `src/TheSqlODataMcp.Core/Cqm/Schemas/cqm.v1.schema.json`, also exposed at runtime by `CqmSchema.Json` / `CqmJson.SchemaJson`. ADR 0016 (`docs/decisions/0016-cqm-v1-contract.md`) records the design and its boundaries.
 
 ## Shape
 
@@ -45,7 +45,7 @@ Each expression is exactly one of:
 - a function application: `{ "function": "dateTrunc", "arguments": [...] }`;
 - an aggregate: `{ "aggregate": "sum", "expression": {...}, "distinct": false }`.
 
-The v1 operator, function, aggregate, and canonical scalar vocabularies are exactly the handoff's lists. Canonical names stay provider-neutral; `unknown` is not a valid declared literal type.
+The v1 operator, function, aggregate, and canonical scalar vocabularies are exactly the handoff's lists. Canonical names stay provider-neutral; `unknown` is not a valid declared literal type. Catalog columns whose canonical type is `unknown` (`xml`, `sql_variant`, `hierarchyid`, spatial types, unmapped user types) are not usable: any field reference to one fails binding with `cqm.typeUnknown` before planning or execution.
 
 ## Validation boundary
 
@@ -70,12 +70,12 @@ published schema.
 | JSON nesting | 64 levels |
 | JSON tokens | 200,000 |
 | `select` items | 1,000 |
-| `joins` | 8 |
-| `groupBy` expressions | 12 |
+| `joins` | 8 (also the published schema maximum) |
+| `groupBy` expressions | 12 (also the published schema maximum) |
 | `orderBy` keys | 12 |
 | Operator/function `arguments` | 100 |
-| `page.limit` | 5,000 |
-| Expression nesting | 20 |
+| `page.limit` | 5,000 (also the published schema maximum) |
+| Expression nesting | 20 (configurable up to 31; the fixed 64-level JSON boundary caps it) |
 | Aggregates (select, having, orderBy) | 20 (`Query:MaxAggregates`, enforced at binding) |
 
 The server verdict is authoritative: a client that validates against `cqm.v1.schema.json` alone may accept a
@@ -84,18 +84,18 @@ structure, so property names inside it do not trigger the query-width limits; th
 bounds still apply.
 
 Catalog entity/field/relationship resolution, type inference, expression normalization, group-by completeness,
-join-priority resolution, SQL compilation and execution are implemented in Milestone 2 (`CqmBinder`,
-`CqmTypeChecker`, `CqmNormalizer`, `CqmQueryPlanner`, `SqlServerQueryCompiler`, `SqlServerQueryExecutor`). The HTTP
-OAuth, backoffice and the OData/MCP adapters remain Milestone 4+. The JSON/HTTP adapter (SQL-08) accepts CQM documents
-over `POST`/`QUERY /api/v1/query` and validates them at `/api/v1/query/validate`, but every route is denied until the OAuth
-step authenticates callers.
+join-priority resolution, SQL compilation and execution are implemented by `CqmBinder`, `CqmTypeChecker`,
+`CqmNormalizer`, `CqmQueryPlanner`, `SqlServerQueryCompiler` and `SqlServerQueryExecutor`. The JSON API accepts CQM
+documents over `POST`/`QUERY /api/v1/query` and validates them at `/api/v1/query/validate`; MCP and OData translate their
+requests into the same CQM and execute through the same engine. Every data route is authenticated by the gateway's OAuth
+server (ADR 0024).
 
 ## Text matching and date truncation
 
 `contains`, `startsWith` and `endsWith` match literally: `%`, `_`, `[` and `\` in the pattern are escaped, trailing
 spaces are significant and an empty pattern matches every non-null value. Case and accent sensitivity follow the source
 column's collation. `dateTrunc` returns a `datetime2`; `week` starts on Monday regardless of the server's `DATEFIRST`.
-Equal literals share one SQL parameter. See [ADR 0022](decisions/0022-json-http-api.md).
+Equal literals share one SQL parameter. See ADR 0022 (`docs/decisions/0022-json-http-api.md`).
 
 ## Join shape
 
@@ -106,7 +106,7 @@ rejected by the schema and by direct construction. Automatic joins are executabl
 
 ## Temporal literals
 
-The wire grammar is canonical, culture-independent and exact (TS2-02):
+The wire grammar is canonical, culture-independent and exact:
 
 | Type | Accepted form |
 | --- | --- |
@@ -118,16 +118,10 @@ The wire grammar is canonical, culture-independent and exact (TS2-02):
 Incomplete values, a present decimal separator with zero digits (`12:30:00.`), date-only datetimes, missing offsets,
 offset-bearing `datetime` and more than seven fractional digits are rejected. No normalization or rounding is applied.
 
-## Local QA closure (2026-11-02)
+## Validation and execution boundary
 
-The post-fix QA (historical, in Git) confirmed automatic-join representation and the main temporal
-corrections, and identified the dangling decimal separator (TS3-03). The local fix cycle closes it: every temporal
-parser now requires at least one digit after a present separator. Exact-source remote CI was green on `f16f653`;
-The 2026-11-04 independent QA (historical, in Git) and exact-source CI on `2f63e58` now accept
-ADR 0016's bounded structural slice. The [delivery plan](./backlog.md) now tracks the host, OAuth, adapters and
-release; binding, typing, normalization, join planning, compilation and execution are implemented library APIs.
-
-The previous QA (historical, in Git) found TS2-01/TS2-02; both are fixed and regression-tested.
-Structural success is not by itself catalog/type/operational validation: `CqmBinder`, `CqmTypeChecker`, `CqmQueryPlanner`
-and the compiler reject disconnected or incompatible shapes, while timeouts and database-side budgets remain the
-administrator's responsibility; `page` only bounds returned pagination, not source work.
+Structural success is not by itself catalog, type or operational validation: `CqmBinder`, `CqmTypeChecker`,
+`CqmQueryPlanner` and the compiler reject unknown, hidden, disconnected or incompatible shapes with stable codes and
+paths; the SQL Server provider emits one parameterized `SELECT` and bounds row, byte and time budgets at execution. Timeouts
+and database-side budgets remain the administrator's responsibility; `page` only bounds returned pagination, not source
+work.

@@ -9,7 +9,7 @@ store**.
 | You need | Notes |
 | --- | --- |
 | SQL Server reachable from the gateway | A login that can only `SELECT` the schemas you expose: [operations guide](operations.md#read-only-sql-login). Never `sa`, never a login that can write. |
-| A public https URL | `Hosting:PublicBaseUrl`. OAuth links, token audiences and the consent page are bound to it. TLS terminates in a reverse proxy in front of the gateway. |
+| A public https URL | `Hosting:PublicBaseUrl`. OAuth links, token audiences and the consent page are bound to it. TLS terminates in a reverse proxy in front of the gateway. Use only ASCII characters in the URL; for an internationalized host name use its punycode (`xn--…`) form. |
 | An admin bootstrap token | 32 to 512 random characters; signs you in to `/admin`. `openssl rand -base64 48`. Keep it in a secret store. |
 | A local disk for the control store | Not a network share without working file locks. Back it up: [backup guide](backup-restore.md). |
 
@@ -17,8 +17,8 @@ Choose one install path:
 
 | Path | Best for | Verified in development |
 | --- | --- | --- |
-| [Docker Compose](#docker-compose) | A Linux host with Docker | Compose file validated (`docker compose config`); image build and run **not** verified: no Docker daemon was available. Owner UAT. |
-| [Linux archive](#linux-archive-systemd) | A Linux host without containers | Clean install, restart, same-version upgrade (the archive extracted twice), restore and key-loss recovery against real SQL Server (`eng/smoke-artifact.sh`). A version-to-version upgrade is owner UAT. |
+| [Docker Compose](#docker-compose) | A Linux host with Docker | Compose file validated (`docker compose config`); image build and run are owner UAT (no Docker daemon was available in the cloud delivery session). |
+| [Linux archive](#linux-archive-systemd) | A Linux host without containers | Clean install, restart, same-version upgrade (the archive extracted twice), restore and key-loss recovery against real SQL Server, rehearsed by `eng/smoke-artifact.sh` in the source repository (not shipped in the archive). A version-to-version upgrade is owner UAT. |
 | [Windows archive](#windows-archive) | A Windows Server host | Archive builds and contains the Windows runtime; **not executed** in development. Owner UAT. |
 
 ## Docker Compose
@@ -48,7 +48,8 @@ A bind-mounted data directory must be writable by the image user (`chown 1654 ./
 
 **Try it with sample data first.** `docker compose --profile sample up -d --build` also starts a throwaway SQL Server and
 creates the sample database (`GatewaySample`, schema `sales`, read-only login `gateway_reader`). Set
-`SAMPLE_SA_PASSWORD` and `SAMPLE_READER_PASSWORD` in `.env`, and point `SOURCE_CONNECTION_STRING` at
+`SAMPLE_SA_PASSWORD` and `SAMPLE_READER_PASSWORD` in `.env` (strong passwords; if you run `sample-database.sql` manually
+with `sqlcmd`, double any single quote in `ReaderPassword`), and point `SOURCE_CONNECTION_STRING` at
 `Server=sample-sql,1433;Database=GatewaySample;User Id=gateway_reader;Password=<SAMPLE_READER_PASSWORD>;Encrypt=True;TrustServerCertificate=True`.
 The sample is for evaluation only: its SQL Server is not hardened and its data is invented.
 
@@ -83,6 +84,11 @@ The sample is for evaluation only: its SQL Server is not hardened and its data i
    Features__Mcp=true
    Features__HttpQueryMethod=true
    ```
+
+   Create the overlay file named by `Catalog__BootstrapMarkdownPath` **before** starting the gateway (a missing path is a
+   configuration error). For a first look, copy the archive's `sample/catalog-overlay.md` to
+   `/etc/thesqlodatamcp/overlay.md` only if it matches your schema; otherwise author your overlay first
+   ([catalog authoring](catalog-authoring.md)) or omit the `Catalog__BootstrapMarkdownPath` line until it exists.
 
 5. Install the unit (`thesqlodatamcp.service` is in the archive), then `systemctl daemon-reload && systemctl enable --now thesqlodatamcp`.
    A configuration error exits with code 78 and the unit does not restart-loop on it: read `journalctl -u thesqlodatamcp`.

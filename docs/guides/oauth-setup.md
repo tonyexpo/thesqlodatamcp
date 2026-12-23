@@ -7,8 +7,9 @@ several clients and sessions) until it expires or is revoked, so give each perso
 
 ## Requirements
 
-- `Hosting:PublicBaseUrl` set to the https URL clients use (loopback `http` is accepted for local tests). Without it the
-  OAuth endpoints do not exist and the data routes answer `401`.
+- `Hosting:PublicBaseUrl` set to the https URL clients use (loopback `http` is accepted for local tests), in ASCII; for an
+  internationalized host name use its punycode (`xn--…`) form. Without it the OAuth endpoints do not exist and the data
+  routes answer `401`.
 - `Admin:BootstrapToken` set, so you can sign in to `/admin` and create approval tokens.
 - The adapters you want switched on (`Features:Mcp`, `Features:OData`, `Features:JsonApi`).
 
@@ -31,9 +32,10 @@ several clients and sessions) until it expires or is revoked, so give each perso
 | OData | `https://<host>/odata` |
 | Discovery (clients read it themselves) | `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource` (also `/mcp`, `/api/v1`, `/odata` suffixes) |
 
-Scope is `reporting:read` (plus `offline_access`). Registered clients may use only `https` redirect URIs or `http` on
-`localhost`/`127.0.0.1`/`[::1]`. A token issued for any of the three resources is accepted by all three adapters, because
-they are one resource server.
+Scope is `reporting:read` (plus `offline_access`). Registered clients may use only ASCII `https` redirect URIs or ASCII
+`http` on `localhost`/`127.0.0.1`/`[::1]`; an internationalized host must use its punycode (`xn--…`) form (non-ASCII
+redirect URIs are refused with `invalid_redirect_uri`). A token issued for any of the three resources is accepted by all
+three adapters, because they are one resource server.
 
 Settings: `OAuth:AccessTokenLifetimeMinutes` (1 to 1440), `OAuth:RefreshTokenLifetimeDays` (1 to 365),
 `OAuth:DynamicRegistrationLimit` (1 to 10000; registrations beyond it are refused). Clients that registered but were never
@@ -43,7 +45,7 @@ approved are removed after about 15 to 30 minutes, so approve promptly.
 
 | Client | State |
 | --- | --- |
-| Any MCP client that supports OAuth with dynamic registration | The flow is exercised by the scripted client `eng/smoke_client.py` and the host tests. A named desktop client and MCP Inspector are owner UAT (milestone 5 checklist). |
+| Any MCP client that supports OAuth with dynamic registration | The flow is exercised by the scripted client `eng/smoke_client.py` (source repository only, not in the archives) and the host tests. A named desktop client and MCP Inspector are owner UAT (milestone 5 checklist). |
 | OData clients | Must be able to send `Authorization: Bearer <token>`. Excel Power Query and Power BI Desktop are owner UAT. Tools that can only use Azure AD or basic authentication cannot connect in v1 (external identity providers are post-v1). |
 | Scripts and BI tools using the JSON API | Complete the flow once, keep the refresh token in a secret store, refresh before the access token expires. |
 

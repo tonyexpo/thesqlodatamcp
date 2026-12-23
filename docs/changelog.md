@@ -2,8 +2,24 @@
 
 ## [Unreleased]
 
-### Added
-- Milestone 6 / SQL-17 (2026-12-22, release candidate `1.0.0-rc.1`, frozen commit `aafee77`, delivery pending): the capability
+### Fixed
+- Post-RC QA fixes (2026-12-23, PR #21, fix candidate `366e203`): independent QA of the merged RC found one P1 and three
+  P2 defects, fixed with regression tests. Unknown-typed catalog columns (`xml`, `sql_variant`, `hierarchyid`, spatial,
+  unmapped) are rejected with `cqm.typeUnknown` in every query position before the executor can read them outside the
+  bounded byte budget (Core binder/type checker, JSON API, real-SQL test). OData system query options with an empty,
+  missing or blank value (`$filter=`, `$select=%20`, `$orderby=`, bare `$count`, `$top=`, `$skip=`) answer
+  `400 odata.invalidQueryOption` instead of being silently ignored; `$select=*` and `$count=false` remain valid. Startup
+  validation refuses `Query:MaxPageSize` above 5,000, `Query:MaxJoins` above 8, `Query:MaxGroupByFields` above 12 and
+  `Query:MaxExpressionDepth` above 31 (the reachable bound under the fixed 64-level JSON guard), while `OData:PageSize`
+  stays below `min(MaxPageSize, MaxRows)`. Dynamic registration refuses non-ASCII redirect URIs and startup refuses a
+  non-ASCII `Hosting:PublicBaseUrl` (punycode accepted); OAuth issuer/challenge URLs and the consent CSP render an ASCII
+  authority only, so an IDN value cannot raise a 500 on `/connect/authorize`. Docs and guides were realigned after the
+  PR #13 merge (status/QA/changelog/release record, Q3-07/Q3-13 states, troubleshooting disk-full wording, archive links
+  to repository-only scripts/paths, archive guide references, `appsettings.json` `MaxQueuedQueries`, sample reader
+  password quoting, install overlay ordering, client matrix references, ADR 0029 row) and the WC-06…WC-12 P3s were
+  recorded as post-v1 deferrals. Dependabot PRs: the six major bumps were closed with reasons; the minor/patch group is
+  left for owner validation. Gates and the adversarial QA verdict on the final branch are recorded in the PR / status.
+- Milestone 6 / SQL-17 (2026-12-22, release candidate `1.0.0-rc.1`, frozen commit `aafee77`, merged as PR #13 `fb26c1f` on 2026-12-23): the capability
   reference (`docs/capabilities.md`), release notes, client and security matrix and the release-candidate record with the §29
   crosswalk. The archives now ship the capability reference and the release notes, and the artifact smoke checks that the shipped
   pages exist. New tests: audience enforcement at the protected endpoints (with a foreign audience and with another public
@@ -11,7 +27,7 @@
   bootstrap pair through configuration, and hostile text literals on real SQL Server that leave the source unchanged.
   `docs/odata.md` and `docs/security.md` were corrected where they disagreed with the code (`$entity` path, `has`, the audience
   is the whole gateway).
-- Milestone 6 / SQL-16 (2026-12-22, ADR 0029, code `ce7e067`, delivery pending): packaging. `eng/publish-artifacts.sh` builds
+- Milestone 6 / SQL-16 (2026-12-22, ADR 0029, code `ce7e067`, merged in PR #13 `fb26c1f` on 2026-12-23): packaging. `eng/publish-artifacts.sh` builds
   deterministic self-contained `linux-x64` (`.tar.gz`) and `win-x64` (`.zip`) archives with the sample, the guides, licence,
   third-party notices and both runtime notice files; a `Dockerfile` and `deploy/docker-compose.yml` (read-only root, no
   capabilities, loopback port, `sample` profile with a throwaway SQL Server); a systemd unit and Windows launcher. The sample
@@ -25,7 +41,7 @@
 - SQL-16 QA: round 1 (`66265cd`) found two P1 (unquoted systemd `Environment=`, hygiene test red on `.env.example`) and P2s, fixed
   in `a9f5f6b`; round 2 (`a9f5f6b`) found no P0/P1; its first-start race is fixed in `ce7e067`. Gates on `ce7e067`: 1,044
   non-SQL, 3 fixture-static, 24/24 real SQL, artifact smoke 114 checks. Docker, Windows and a version upgrade are owner UAT.
-- Milestone 6 / SQL-15 (2026-12-22, ADR 0028, code `8cfccdb`, delivery pending): hardening of the finished gateway. The control
+- Milestone 6 / SQL-15 (2026-12-22, ADR 0028, code `8cfccdb`, merged in PR #13 `fb26c1f` on 2026-12-23): hardening of the finished gateway. The control
   store now fails closed: a database with encrypted state is never given new keys (`security-key-mismatch`, recovered without a
   restart when the right key file returns), a database from a newer gateway is refused untouched, a second instance is refused by
   `<db>.lock` in both the key initializer and the catalog startup (and becomes ready by itself when the first exits), and
@@ -54,6 +70,9 @@
   n-ary and/or flattening, `$count` content negotiation, TimeOfDay precision, the JSON structural budgets applied to
   OData queries and OData page-size validation only when the adapter is on. Round 2 PASS_WITH_MINORS. Gates: 909 non-SQL,
   3 fixture-static, 18/18 real SQL; P2/P3 remainders are in the backlog.
+- Milestone 6 delivery merged (2026-12-23): PR #13 (`fb26c1f`) merged SQL-15…SQL-17 into `main`, followed by an
+  independent post-RC QA round and PR #21 fixes. Seven Dependabot PRs were triaged: six major versions closed with
+  reasons, the minor/patch group remains for owner validation.
 - Milestone 4 (2026-12-21, SQL-09…11, ADRs 0023–0025, code `b3d191f`): control-store security state (master key and
   HKDF purpose keys, AES-256-GCM `SecretBox`, encrypted signing and Data Protection keys, hashed approval tokens, bounded
   admin audit, WAL and stale-lock-safe migration, file permissions); standalone OAuth with OpenIddict (authorize, token,

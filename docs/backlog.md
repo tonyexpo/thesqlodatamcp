@@ -217,7 +217,8 @@ SQL-17 (release candidate; the evidence per §29 row and the owner remainders ar
 | QA0 2026-11-30 | Phase A′ + SQL-01c independently reviewed on `d51c117`: PASS_WITH_MINORS, no P0/P1; 380 non-SQL, 3 fixture-static, 2/2 real SQL serialized. |
 | S0–S4 2026-12-02 | SQL-00 support-matrix ADR; SQL-01a/01b exposure filters and diagnostics; SQL-01d public guide; SQL-02a–02d snapshot binding and limits. Local gates: 412 non-SQL, 3 fixture-static, 4/4 real SQL; QA8-01/02/05 and Q1-01…06 closed. Q1 verdict PASS_WITH_MINORS. |
 | S5–S8 2026-12-02 | SQL-03 normalization/typing/capabilities; SQL-04 analytical shape and explicit joins; SQL-05 parameterized SQL compiler; SQL-06 execution, limits and compact envelope. Local gates: 433 non-SQL, 3 fixture-static, 6/6 real SQL; Q2 FAIL, Q2b FAIL, Q2c PASS_WITH_MINORS on `352f0e5`. |
-| Milestone 6 / SQL-17 2026-12-22 | Release candidate `1.0.0-rc.1`: capability reference, release notes, client and security matrix, §29 crosswalk with evidence per row ([release-candidate.md](release-candidate.md)); audience enforcement pinned at the protected endpoints, remaining OData refusals, YAML + Markdown bootstrap and hostile literals on real SQL tested. Gates on a clean clone: 1,055 non-SQL, 3 fixture-static, 25/25 real SQL, smoke 115 checks, archives reproducible. QA two rounds, no P0/P1. Tag and release are the owner's decision. |
+| Milestone 6 / SQL-17 2026-12-22 | Release candidate `1.0.0-rc.1`: capability reference, release notes, client and security matrix, §29 crosswalk with evidence per row ([release-candidate.md](release-candidate.md)); audience enforcement pinned at the protected endpoints, remaining OData refusals, YAML + Markdown bootstrap and hostile literals on real SQL tested. Gates on a clean clone: 1,055 non-SQL, 3 fixture-static, 25/25 real SQL, smoke 115 checks, archives reproducible. QA two rounds, no P0/P1. Merged as PR #13 (`fb26c1f`, 2026-12-23); tag and release are the owner's decision. |
+| Post-RC QA fixes 2026-12-23 (PR #21) | Independent post-RC QA on `fb26c1f` found WC-01 (P1) and WC-02/03/04 (P2), fixed in `366e203` with Core, host and real-SQL regression tests: unknown-typed columns rejected with `cqm.typeUnknown` before any read; OData empty/blank query options fail explicitly; config limits bounded to the published CQM/JSON caps; IDN redirect URIs and `PublicBaseUrl` refused with ASCII-only consent/challenge authorities. WC-05 docs/guide realignment (archive links, stale pages, config/sample/ADR details) is included; WC-06…WC-12 remain deferred in `Carried over`. Gates and QA on the final branch are recorded in status and the PR. |
 | Milestone 6 / SQL-16 2026-12-22 | Packaging: deterministic self-contained Linux/Windows archives, Dockerfile and Compose (sample profile), sample database/overlay/config under the least-privilege login, operator guides, generated third-party notices, strict configuration (Q3-07) with exit code 78 and no stack trace (Q3-13), quiet first start, 413 for undeclared-length MCP bodies (Q4c-06 on real Kestrel). Local gates on `ce7e067`: 1,044 non-SQL, 3 fixture-static, 24/24 real SQL, Linux artifact smoke with 114 checks. Docker, Windows and a version-to-version upgrade are UAT. |
 | Milestone 6 / SQL-15 2026-12-22 | Hardening: threat model and recovery tables (`docs/security.md`, ADR 0028), fail-closed key state and newer-database refusal, single-instance lock, live readiness probe, one error surface, bounded admission with deadline and byte budget on every column, schema-drift code, log floor against provider-scoped overrides, header-only bearer tokens, YAML alias refusal, OAuth/admin hardening, NuGet audit and Dependabot. Closes TS-05/10, OD-SEC-01, T2-06, T2-10, Q2c-03, QA8-04, REC-09 and the M4 AUTH-2/AUTH-R2-01/AUTH-R3-01, SanitizeName, key-file and migration-lock items. Local gates on `8cfccdb`: 1,020 non-SQL, 3 fixture-static, 23/23 real SQL; QA round 1 `9a86868` and round 2 `5395602` PASS_WITH_MINORS (no P0/P1). |
 | Milestone 5 2026-12-22 | SQL-12 OData v1 adapter (ADR 0026, `docs/odata.md`), SQL-13 MCP Streamable HTTP adapter (ADR 0027), SQL-14 cross-adapter equivalence corpus and least-privilege proof. TS-01 wiring, Q3-06 and Q4c-12 closed. Local gates on `a5afc5c`: 909 non-SQL, 3 fixture-static, 18/18 real SQL; QA round 1 `ea33f0c` CHANGES_REQUIRED (one P1), round 2 PASS_WITH_MINORS. |
@@ -228,6 +229,25 @@ SQL-17 (release candidate; the evidence per §29 row and the owner remainders ar
 
 Open deferred findings only, as post-v1 work, reopened on evidence or on an owner request (SQL-17 was the last v1 step): ID · severity · origin · SHA · description.
 
+- **post-v1:** WC-06 · P3 · post-RC QA · `fb26c1f` · OData `$filter` forms documented as `501` (`any`/`all`, `geo.distance`,
+  one-argument `isof`) return `400 odata.invalidQueryOption` because the parser rejects them before the translator's `501`
+  path; map parser unsupported constructs to `501` without loosening the profile.
+- **post-v1:** WC-07 · P3 · post-RC QA · `fb26c1f` · JSON Problem Details and MCP parse/schema failures recompute
+  `totalErrors`/`truncated` from the capped 100-error list instead of carrying `CqmParseResult.TotalErrors`/`Truncated`.
+- **post-v1:** WC-08 · P3 · post-RC QA · `fb26c1f` · MCP `413` responses (declared and chunked oversize bodies) lack
+  `Cache-Control: no-store`; add it before returning and pin with a test.
+- **post-v1:** WC-09 · P3 · post-RC QA · `fb26c1f` · a corrupt/truncated key file reports readiness `security-store-starting`
+  instead of `security-key-mismatch` because `ControlStoreInitializer.Classify` misses `InvalidDataException`; still
+  fail-closed. Map it with a test.
+- **post-v1:** WC-10 · P3 · post-RC QA · `fb26c1f` · RFC 8707 resource narrowing requested at the token endpoint is checked as
+  a subset of granted resources but not applied to the issued token audience; no security impact while one gateway is the
+  single resource server. Apply the narrowed resource set on token issuance.
+- **post-v1:** WC-11 · P3 · post-RC QA · `fb26c1f` · `eng/smoke_client.py` single-chunk 3 MiB `413` check is flaky on real
+  Kestrel (connection can close before the response); related to S16-BODY. Make the raw client wait for the response or
+  accept a reset as refusal and record the observed status.
+- **post-v1:** WC-12 · P3 · post-RC QA · `fb26c1f` · host integration tests with 20 s readiness timeouts are fragile on a
+  shared VM under disk/CPU contention; an EF migration blocked on I/O stalls all later host tests. Harden or isolate the
+  startup waits on clean hardware.
 - **post-v1:** REC-10 (half) · P3 · SQL-15 self-review · `9a86868` · log when a loose key-file permission is tightened (stray
   `<db>.keys.*.tmp` files are removed in SQL-16).
 - **post-v1:** S16-BODY · P2 · SQL-16 QA r1/r2 · `66265cd`, `a9f5f6b` · the explicit read-time body cap of the MCP and JSON adapters
