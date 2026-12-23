@@ -149,9 +149,18 @@ public static class CqmTypeChecker
         var name = field.Field[(separator + 1)..];
         var alias = field.Field[..separator];
         var column = entity.Fields.FirstOrDefault(candidate => string.Equals(candidate.Physical.Name, name, StringComparison.Ordinal));
-        return column is null
-            ? Error(context, CqmValidationErrorCodes.FieldNotFound, $"{path}.field", $"The field '{name}' does not exist on '{entity.Physical.Identity}'.")
-            : new CqmType(column.Physical.CanonicalType, column.Physical.IsNullable || context.LeftJoinAliases.Contains(alias));
+        if (column is null)
+        {
+            return Error(context, CqmValidationErrorCodes.FieldNotFound, $"{path}.field", $"The field '{name}' does not exist on '{entity.Physical.Identity}'.");
+        }
+
+        if (column.Physical.CanonicalType == CanonicalScalarType.Unknown)
+        {
+            // Defence in depth for a manually constructed bound query: unknown-typed fields are never usable.
+            return Error(context, CqmValidationErrorCodes.TypeUnknown, $"{path}.field", $"The field '{name}' on '{entity.Physical.Identity}' has an unsupported scalar type and cannot be used.");
+        }
+
+        return new CqmType(column.Physical.CanonicalType, column.Physical.IsNullable || context.LeftJoinAliases.Contains(alias));
     }
 
     private static CqmType InferLiteral(CqmLiteralExpression literal)

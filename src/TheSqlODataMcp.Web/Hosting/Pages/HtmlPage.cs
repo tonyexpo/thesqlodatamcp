@@ -37,8 +37,24 @@ public static class HtmlPage
     /// </summary>
     public static string ContentSecurityPolicyForRedirect(string? redirectUri) =>
         Uri.TryCreate(redirectUri, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.UserInfo.Length == 0
-            ? PolicyWithoutFormAction + "; form-action 'self' " + uri.GetLeftPart(UriPartial.Authority)
+            && AsciiAuthority(uri) is { } authority
+            ? PolicyWithoutFormAction + "; form-action 'self' " + authority
             : ContentSecurityPolicy;
+
+    /// <summary>
+    /// Kestrel refuses non-ASCII response-header values. The authority is rendered from the IDN (punycode) host and
+    /// accepted only when ASCII and header-safe; otherwise the conservative policy without a redirect origin is used.
+    /// </summary>
+    private static string? AsciiAuthority(Uri uri)
+    {
+        var host = uri.HostNameType == UriHostNameType.IPv6 ? "[" + uri.IdnHost + "]" : uri.IdnHost;
+        var authority = uri.Scheme + "://" + host
+            + (uri.IsDefaultPort ? string.Empty : ":" + uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return authority.All(static character => character is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9')
+                or ':' or '/' or '.' or '-' or '[' or ']' or '_' or '~' or '%')
+            ? authority
+            : null;
+    }
 
     /// <summary>HTML-encodes any value, including null.</summary>
     public static string Html(object? value) =>

@@ -357,6 +357,35 @@ public sealed class JsonApiTests
     }
 
     [Fact]
+    public async Task UnknownTypedColumnsAreRefusedByTheJsonApiBeforeExecution()
+    {
+        var baseCatalog = TestCatalog.Create();
+        var payloads = new TechnicalEntity(
+            new PhysicalObjectIdentity("sales", "Payloads"),
+            CatalogObjectKind.Table,
+            [
+                new TechnicalField("Id", 0, CanonicalScalarType.Int32, new ProviderTypeDetails("int", "int"), isNullable: false),
+                new TechnicalField("XmlValue", 1, CanonicalScalarType.Unknown, new ProviderTypeDetails("xml", "xml"), isNullable: true),
+            ],
+            [new CatalogKey("PK_Payloads", ["Id"], isPrimary: true)]);
+        var catalog = new TechnicalCatalog("1.0", "fixture", [.. baseCatalog.Entities, payloads]);
+        await using var fixture = await ApiFixture.StartAsync(authenticated: true, catalogOverride: catalog);
+
+        const string query = """
+            {"version":"1.0","from":{"entity":"sales.Payloads","alias":"p"},"select":[{"expression":{"field":"p.XmlValue"},"alias":"document"}],"page":{"limit":1,"offset":0}}
+            """;
+
+        using var validate = await fixture.Client.SendAsync(Query(HttpMethod.Post, query, route: "/api/v1/query/validate"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, validate.StatusCode);
+        var validateError = await AssertProblem(validate, "cqm.typeUnknown");
+        Assert.Equal("$.select[0].expression.field", validateError.GetProperty("path").GetString());
+
+        using var execute = await fixture.Client.SendAsync(Query(HttpMethod.Post, query));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, execute.StatusCode);
+        await AssertProblem(execute, "cqm.typeUnknown");
+    }
+
+    [Fact]
     public async Task ValidateRunsTheSamePipelineWithoutExecuting()
     {
         await using var fixture = await ApiFixture.StartAsync(authenticated: true);

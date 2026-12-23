@@ -207,6 +207,44 @@ public sealed class SqlServerQueryExecutionIntegrationTests
 
     [Fact]
     [Trait("Category", "SqlServerIntegration")]
+    public async Task UnknownTypedColumnsAreRejectedBeforeAnyValueIsRead()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            await using var executor = new SqlServerQueryExecutor(
+                fixture.CatalogConnectionString,
+                new SqlServerExecutionOptions { TimeoutSeconds = 30, MaxResultBytes = 1 });
+
+            foreach (var field in new[] { "t.XmlValue", "t.VariantValue", "t.HierarchyValue" })
+            {
+                var query = new CqmQuery(
+                    new CqmEntitySource("operations.TypeCoverage", "t"),
+                    new CqmPage(1, 0),
+                    select: [Item("value", field)]);
+                var executed = await executor.ExecuteAsync(query, snapshot, cancellationToken: timeout.Token);
+                Assert.False(executed.Succeeded);
+                var error = Assert.Single(executed.Errors);
+                Assert.Equal(CqmValidationErrorCodes.TypeUnknown, error.Code);
+                Assert.Equal("$.select[0].expression.field", error.Path);
+
+                var validated = executor.Validate(query, snapshot);
+                Assert.False(validated.Succeeded);
+                Assert.Equal(CqmValidationErrorCodes.TypeUnknown, Assert.Single(validated.Errors).Code);
+            }
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
     public async Task ABurstBeyondTheAdmissionBoundIsShedAsBusyAndEveryPermitComesBack()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));

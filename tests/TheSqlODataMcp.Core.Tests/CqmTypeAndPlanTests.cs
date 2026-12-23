@@ -227,6 +227,72 @@ public sealed class CqmTypeAndPlanTests
     }
 
     [Fact]
+    public void UnknownTypedFieldsAreRejectedInEveryQueryPosition()
+    {
+        var snapshot = Snapshot();
+        var select = CqmBinder.Bind(
+            new CqmQuery(
+                new CqmEntitySource("sales.Payloads", "p"),
+                new CqmPage(10, 0),
+                select: [Item("document", "p.XmlValue")]),
+            snapshot);
+        Assert.False(select.Succeeded);
+        var selectError = Assert.Single(select.Errors);
+        Assert.Equal(CqmValidationErrorCodes.TypeUnknown, selectError.Code);
+        Assert.Equal("$.select[0].expression.field", selectError.Path);
+
+        var where = CqmBinder.Bind(
+            new CqmQuery(
+                new CqmEntitySource("sales.Payloads", "p"),
+                new CqmPage(10, 0),
+                select: [Item("id", "p.Id")],
+                where: new CqmOperatorExpression(
+                    CqmOperator.Eq,
+                    [new CqmFieldExpression("p.XmlValue"), new CqmLiteralExpression(Json("x"))])),
+            snapshot);
+        Assert.Equal(CqmValidationErrorCodes.TypeUnknown, Assert.Single(where.Errors).Code);
+        Assert.Equal("$.where.arguments[0].field", where.Errors[0].Path);
+
+        var join = CqmBinder.Bind(
+            new CqmQuery(
+                new CqmEntitySource("sales.Payloads", "p"),
+                new CqmPage(10, 0),
+                joins:
+                [
+                    new CqmJoin(
+                        CqmJoinType.Inner,
+                        new CqmEntitySource("sales.Payloads", "q"),
+                        new CqmOperatorExpression(
+                            CqmOperator.Eq,
+                            [new CqmFieldExpression("p.XmlValue"), new CqmFieldExpression("q.XmlValue")])),
+                ],
+                select: [Item("id", "p.Id")]),
+            snapshot);
+        Assert.False(join.Succeeded);
+        Assert.All(join.Errors, error => Assert.Equal(CqmValidationErrorCodes.TypeUnknown, error.Code));
+        Assert.Equal(
+            ["$.joins[0].on.arguments[0].field", "$.joins[0].on.arguments[1].field"],
+            join.Errors.Select(error => error.Path));
+
+        // A supported field of the same entity stays usable; an implicit projection selects every field and is rejected.
+        var supported = CqmBinder.Bind(
+            new CqmQuery(
+                new CqmEntitySource("sales.Payloads", "p"),
+                new CqmPage(10, 0),
+                select: [Item("id", "p.Id")]),
+            snapshot);
+        Assert.True(supported.Succeeded, Describe(supported.Errors));
+
+        var implicitProjection = CqmBinder.Bind(
+            new CqmQuery(new CqmEntitySource("sales.Payloads", "p"), new CqmPage(10, 0), select: []),
+            snapshot);
+        Assert.True(implicitProjection.Succeeded, Describe(implicitProjection.Errors));
+        var plan = CqmQueryPlanner.Plan(implicitProjection.Query!);
+        Assert.False(plan.Succeeded);
+        Assert.Contains(plan.Errors, error => error.Code == CqmValidationErrorCodes.TypeUnknown && error.Path == "$.select[1].expression.field");
+    }
+
+    [Fact]
     public void CapabilitiesExposeTheV1Vocabulary()
     {
         Assert.Contains(CqmOperator.And, CqmCapabilities.Operators);
@@ -288,7 +354,20 @@ public sealed class CqmTypeAndPlanTests
                 Field("CustomerId", 1, CanonicalScalarType.Int32, isNullable: false),
                 Field("Country", 2, CanonicalScalarType.String, isNullable: true),
             ]);
-        var merged = CatalogMerger.Merge(new TechnicalCatalog("1.0", "fixture", [invoices, customers]), null).MergedCatalog!;
+        var payloads = new TechnicalEntity(
+            new PhysicalObjectIdentity("sales", "Payloads"),
+            CatalogObjectKind.Table,
+            [
+                Field("Id", 1, CanonicalScalarType.Int32, isNullable: false),
+                new TechnicalField(
+                    "XmlValue",
+                    2,
+                    CanonicalScalarType.Unknown,
+                    new ProviderTypeDetails("xml", "xml"),
+                    isNullable: true),
+            ],
+            [new CatalogKey("PK_Payloads", ["Id"], isPrimary: true)]);
+        var merged = CatalogMerger.Merge(new TechnicalCatalog("1.0", "fixture", [invoices, customers, payloads]), null).MergedCatalog!;
         return new CatalogSnapshot(1, new CatalogReadView(merged));
     }
 

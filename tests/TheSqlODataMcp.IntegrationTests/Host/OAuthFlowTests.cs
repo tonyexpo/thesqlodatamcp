@@ -994,6 +994,7 @@ public sealed partial class OAuthFlowTests
     [InlineData("http://127.0.0.1/cb")]
     [InlineData("http://[::1]:9000/cb")]
     [InlineData("https://claude.example/cb")]
+    [InlineData("https://xn--exmple-cua.com/cb")]
     public async Task LoopbackAndHttpsRedirectUrisAreAccepted(string redirect)
     {
         await using var fixture = await OAuthFixture.StartAsync();
@@ -1011,6 +1012,8 @@ public sealed partial class OAuthFlowTests
     [InlineData("data:text/html,x")]
     [InlineData("/relative/cb")]
     [InlineData("https://x.example/cb\u0000")]
+    [InlineData("https://exämple.com/cb")]
+    [InlineData("https://x.example/caf\u00e9")]
     public async Task LookAlikeAndNonWebRedirectUrisAreRefused(string redirect)
     {
         await using var fixture = await OAuthFixture.StartAsync();

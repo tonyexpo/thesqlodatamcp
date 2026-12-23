@@ -353,7 +353,7 @@ public sealed class ClientRegistrationService(
         {
             if (item.ValueKind != JsonValueKind.String || !RedirectUriRules.TryNormalize(item.GetString()!, out var normalized))
             {
-                error = "Every redirect URI must be an absolute https URI, or an http URI on localhost, 127.0.0.1 or [::1], without credentials, fragment or wildcard.";
+                error = "Every redirect URI must be an absolute ASCII https URI, or an http URI on localhost, 127.0.0.1 or [::1], without credentials, fragment or wildcard; use punycode for an internationalized host.";
                 return result;
             }
 
@@ -427,6 +427,7 @@ public static class RedirectUriRules
     {
         normalized = string.Empty;
         if (string.IsNullOrWhiteSpace(value) || value.Length > ClientRegistrationService.MaxRedirectUriLength
+            || !System.Text.Ascii.IsValid(value)
             || value.Contains('*', StringComparison.Ordinal) || value.Any(char.IsControl)
             || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
             || !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment) || value.Contains('#', StringComparison.Ordinal))
@@ -442,6 +443,6 @@ public static class RedirectUriRules
         }
 
         normalized = uri.AbsoluteUri;
-        return true;
+        return System.Text.Ascii.IsValid(normalized);
     }
 }
