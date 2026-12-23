@@ -516,7 +516,9 @@ public sealed class ODataTests
         var first = resources[0].Properties.OfType<Microsoft.OData.ODataProperty>().ToDictionary(static property => property.Name, static property => property.Value);
         Assert.Equal(1, first["CustomerId"]);
         Assert.Equal(12.5m, first["Balance"]);
+#pragma warning disable CS0618 // OData 8.x reader returns Edm.Date; migrate with ODL 9 (DateOnly).
         Assert.Equal(new Date(2024, 1, 2), first["Joined"]);
+#pragma warning restore CS0618
         Assert.Equal(new DateTimeOffset(2024, 5, 6, 7, 8, 9, TimeSpan.Zero), first["CreatedAt"]);
         Assert.Equal(Guid.Parse("11111111-2222-3333-4444-555555555555"), first["Token"]);
         Assert.Equal(new byte[] { 1, 2, 3 }, first["Blob"]);

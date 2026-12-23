@@ -377,6 +377,7 @@ internal static class ODataLiterals
                 return new CqmLiteralExpression(JsonSerializer.SerializeToElement(text), CanonicalScalarType.String);
             case Guid guid:
                 return new CqmLiteralExpression(JsonSerializer.SerializeToElement(guid.ToString("D", CultureInfo.InvariantCulture)), CanonicalScalarType.Guid);
+#pragma warning disable CS0618 // OData 8.x URI literals are still Edm.Date/TimeOfDay; migrate with ODL 9 (DateOnly/TimeOnly).
             case Date date:
                 return new CqmLiteralExpression(
                     JsonSerializer.SerializeToElement(new DateOnly(date.Year, date.Month, date.Day).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
@@ -385,6 +386,7 @@ internal static class ODataLiterals
                 return new CqmLiteralExpression(
                     JsonSerializer.SerializeToElement(new TimeOnly(time.Ticks).ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture)),
                     CanonicalScalarType.Time);
+#pragma warning restore CS0618
             case DateTimeOffset moment when hint == CanonicalScalarType.DateTime:
                 return new CqmLiteralExpression(
                     JsonSerializer.SerializeToElement(moment.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture)),
