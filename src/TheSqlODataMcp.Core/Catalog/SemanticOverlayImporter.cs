@@ -228,7 +228,22 @@ public static class SemanticOverlayImporter
             return SemanticOverlayImportResult.Failure(errors);
         }
 
-        return SemanticOverlayImportResult.Success(BuildOverlay(dto!, markdown));
+        try
+        {
+            return SemanticOverlayImportResult.Success(BuildOverlay(dto!, markdown));
+        }
+        catch (ArgumentException ex)
+        {
+            // The domain types reject blank identifiers and texts. Whatever slipped past the schema (blank or
+            // whitespace-only values) is a validation result, never an exception that would abort startup.
+            return SemanticOverlayImportResult.Failure(
+            [
+                new SemanticOverlayValidationError(
+                    SemanticOverlayValidationErrorCodes.SchemaViolation,
+                    "$",
+                    $"The overlay contains a blank value where text is required ({ex.ParamName ?? "unknown"})."),
+            ]);
+        }
     }
 
     private static void ValidatePhysicalReferences(
@@ -551,7 +566,12 @@ public static class SemanticOverlayImporter
                 case SequenceEnd or MappingEnd:
                     depth -= 1;
                     break;
-                case Scalar or AnchorAlias:
+                case AnchorAlias:
+                    // Aliases and merge keys expand one node into an arbitrary subtree: a 4 KiB document can carry a
+                    // multi-gigabyte expansion that a node count alone cannot bound by bytes, and a self-referencing
+                    // anchor recurses in the representation loader. No overlay needs them, so they are refused.
+                    throw new YamlException("YAML aliases and merge keys are not supported in a catalog overlay.");
+                case Scalar:
                     nodes += 1;
                     break;
             }

@@ -186,7 +186,38 @@ public sealed partial class AdminBackofficeTests
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
         using var evenTheRightToken = await admin.PostLoginAsync(AdminToken);
         Assert.Equal(HttpStatusCode.TooManyRequests, evenTheRightToken.StatusCode);
-        Assert.Equal(5, (await admin.AuditActionsAsync()).Count(static action => action == "admin-login/failed"));
+        // The five failures stand for one audit row: anonymous traffic cannot push real history out of the bounded table.
+        Assert.Equal(1, (await admin.AuditActionsAsync()).Count(static action => action == "admin-login/failed"));
+    }
+
+    [Fact]
+    public async Task FailedSignInsAreAuditedAtMostOncePerMinuteAndCarryTheirCount()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        await using var admin = await AdminFixture.StartAsync(clock: clock);
+
+        for (var i = 0; i < 3; i++)
+        {
+            using var failed = await admin.PostLoginAsync("guess-" + i);
+            Assert.Equal(HttpStatusCode.Unauthorized, failed.StatusCode);
+        }
+
+        Assert.Equal(1, (await admin.AuditActionsAsync()).Count(static action => action == "admin-login/failed"));
+
+        // The guessed secrets never reach the log.
+        Assert.DoesNotContain(admin.Fixture.Host.Logs.Everything, static line => line.Contains("guess-", StringComparison.Ordinal));
+
+        // Every attempt is logged, even those the audit row does not stand alone for.
+        Assert.Equal(3, admin.Fixture.Host.Logs.Messages.Count(static message => message.StartsWith("A backoffice sign-in failed", StringComparison.Ordinal)));
+
+        clock.Advance(TimeSpan.FromSeconds(61));
+        using var later = await admin.PostLoginAsync("guess-later");
+        Assert.Equal(HttpStatusCode.Unauthorized, later.StatusCode);
+        Assert.Equal(2, (await admin.AuditActionsAsync()).Count(static action => action == "admin-login/failed"));
+
+        // The first row stands for one attempt; the pending two plus the new one are written by the second row.
+        var attempts = await admin.AuditDetailsAsync("admin-login/failed");
+        Assert.Equal(["1", "3"], attempts);
     }
 
     // --- sessions -----------------------------------------------------------------------------------------------------
@@ -369,7 +400,7 @@ public sealed partial class AdminBackofficeTests
             ["__RequestVerificationToken"] = csrf,
             ["name"] = new string('a', 40_000),
         });
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
         Assert.Equal(0, await admin.ApprovalTokenCountAsync());
     }
 
@@ -382,7 +413,15 @@ public sealed partial class AdminBackofficeTests
         foreach (var path in new[] { "/connect/token", "/connect/authorize", "/connect/revocation", "/admin/login", "/api/v1/query" })
         {
             using var response = await admin.Client.PostAsync(path, new FormUrlEncodedContent(huge));
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            // The backoffice caps its own bodies and says so (413); every other anonymous post never reads the form before it is
+            // authorized or refused (OAuth endpoints answer 400, the API 401, an access token in the form body no longer counts), and none of them is an unhandled exception.
+            var expected = path switch
+            {
+                "/admin/login" => HttpStatusCode.RequestEntityTooLarge,
+                "/api/v1/query" => HttpStatusCode.Unauthorized,
+                _ => HttpStatusCode.BadRequest,
+            };
+            Assert.True(response.StatusCode == expected, path + " " + response.StatusCode);
         }
 
         // The host keeps serving after the rejected requests.
@@ -1306,6 +1345,9 @@ public sealed partial class AdminBackofficeTests
 
         public async Task<IReadOnlyList<string>> AuditActionsAsync() =>
             await QueryAsync("SELECT Action || '/' || Outcome FROM AdminAuditEvents ORDER BY Id");
+
+        public async Task<IReadOnlyList<string>> AuditDetailsAsync(string actionAndOutcome) =>
+            await QueryAsync($"SELECT json_extract(DetailsJson, '$.attempts') FROM AdminAuditEvents WHERE Action || '/' || Outcome = '{actionAndOutcome}' ORDER BY Id");
 
         public async Task<int> ApprovalTokenCountAsync() =>
             int.Parse((await QueryAsync("SELECT COUNT(*) FROM ApprovalTokens")).Single(), System.Globalization.CultureInfo.InvariantCulture);

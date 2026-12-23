@@ -205,6 +205,200 @@ public sealed class SqlServerQueryExecutionIntegrationTests
         }
     }
 
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
+    public async Task ABurstBeyondTheAdmissionBoundIsShedAsBusyAndEveryPermitComesBack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            await using var executor = new SqlServerQueryExecutor(
+                fixture.CatalogConnectionString,
+                new SqlServerExecutionOptions { TimeoutSeconds = 30, MaxConcurrentQueries = 2, MaxQueuedQueries = 2, AdmissionWaitSeconds = 20 });
+
+            var query = new CqmQuery(
+                new CqmEntitySource("crm.Customers", "c"),
+                new CqmPage(5, 0),
+                select: [Item("id", "c.CustomerId")],
+                orderBy: [new CqmOrderBy(new CqmFieldExpression("c.CustomerId"), CqmSortDirection.Asc)]);
+
+            var results = await Task.WhenAll(Enumerable.Range(0, 48).Select(_ => Task.Run(() => executor.ExecuteAsync(query, snapshot, cancellationToken: timeout.Token), timeout.Token)));
+
+            // Shedding itself is proven deterministically in QueryAdmissionTests; here the real executor must only ever answer
+            // success or busy under a burst, never an unrelated failure, and must keep every permit.
+            Assert.All(results, result => Assert.True(result.Succeeded || result.Errors[0].Code == "execution.busy", Describe(result)));
+            Assert.Contains(results, result => result.Succeeded);
+
+            // Cancelled callers, a faulting source and a busy burst must not leak permits: two fresh queries still run together.
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+            _ = await executor.ExecuteAsync(query, snapshot, cancellationToken: cancelled.Token);
+            var after = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => executor.ExecuteAsync(query, snapshot, cancellationToken: timeout.Token)));
+            Assert.All(after, result => Assert.True(result.Succeeded, Describe(result)));
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
+    public async Task ASourceThatNoLongerMatchesTheCatalogIsAStableCodeWithoutObjectNames()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            await using var executor = new SqlServerQueryExecutor(fixture.CatalogConnectionString, new SqlServerExecutionOptions { TimeoutSeconds = 30 });
+
+            await fixture.ExecuteInCatalogAsync("EXEC sp_rename 'crm.Customers.DisplayName', 'DisplayNameMoved', 'COLUMN';", timeout.Token);
+            var result = await executor.ExecuteAsync(
+                new CqmQuery(new CqmEntitySource("crm.Customers", "c"), new CqmPage(2, 0), select: [Item("name", "c.DisplayName")]),
+                snapshot,
+                cancellationToken: timeout.Token);
+
+            Assert.False(result.Succeeded);
+            var error = Assert.Single(result.Errors);
+            Assert.Equal("execution.sourceSchemaChanged", error.Code);
+            Assert.DoesNotContain("DisplayName", error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Customers", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
+    public async Task EveryColumnCountsAgainstTheResultByteBudgetNotOnlyTextAndBinaries()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            var wide = Enumerable.Range(0, 10).Select(index => Item("c" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), "c.CustomerId")).ToArray();
+            var query = new CqmQuery(
+                new CqmEntitySource("crm.Customers", "c"),
+                new CqmPage(5, 0),
+                select: wide,
+                orderBy: [new CqmOrderBy(new CqmFieldExpression("c.CustomerId"), CqmSortDirection.Asc)]);
+
+            // Ten numeric columns cost 160 estimated bytes a row: a 400-byte budget keeps two rows and then truncates.
+            await using var small = new SqlServerQueryExecutor(fixture.CatalogConnectionString, new SqlServerExecutionOptions { TimeoutSeconds = 30, MaxResultBytes = 400 });
+            var truncated = await small.ExecuteAsync(query, snapshot, cancellationToken: timeout.Token);
+            Assert.True(truncated.Succeeded, Describe(truncated));
+            Assert.Equal(2, truncated.Result!.Rows.Count);
+            Assert.True(truncated.Result.Page.Truncated);
+            Assert.Equal(2, truncated.Result.Page.NextOffset);
+
+            // A budget below one numeric row refuses the query with the stable code instead of materialising it.
+            await using var tiny = new SqlServerQueryExecutor(fixture.CatalogConnectionString, new SqlServerExecutionOptions { TimeoutSeconds = 30, MaxResultBytes = 100 });
+            var tooLarge = await tiny.ExecuteAsync(query, snapshot, cancellationToken: timeout.Token);
+            Assert.False(tooLarge.Succeeded);
+            Assert.Equal("execution.resultTooLarge", Assert.Single(tooLarge.Errors).Code);
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
+    public async Task AResultCutShortMidStreamStaysASuccessAndTheConnectionIsReusable()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            await fixture.ExecuteInCatalogAsync(
+                "CREATE TABLE crm.BulkRows (BulkId int NOT NULL PRIMARY KEY, Payload nvarchar(100) NOT NULL);"
+                + " INSERT INTO crm.BulkRows (BulkId, Payload) SELECT TOP (200000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), REPLICATE(N'x', 100) FROM sys.all_objects a CROSS JOIN sys.all_objects b;",
+                timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            await using var executor = new SqlServerQueryExecutor(fixture.CatalogConnectionString, new SqlServerExecutionOptions { TimeoutSeconds = 30, MaxConcurrentQueries = 1, MaxRows = 3, MaxResultBytes = 1024 * 1024 });
+            var query = new CqmQuery(
+                new CqmEntitySource("crm.BulkRows", "b"),
+                new CqmPage(1000, 0),
+                select: [Item("id", "b.BulkId"), Item("payload", "b.Payload")],
+                orderBy: [new CqmOrderBy(new CqmFieldExpression("b.BulkId"), CqmSortDirection.Asc)]);
+
+            // Repeat on the one permit and the pooled connection: a cancelled, half-read result set must not poison the next query.
+            for (var round = 0; round < 5; round++)
+            {
+                var result = await executor.ExecuteAsync(query, snapshot, cancellationToken: timeout.Token);
+                Assert.True(result.Succeeded, Describe(result));
+                Assert.Equal(3, result.Result!.Rows.Count);
+                Assert.True(result.Result.Page.Truncated);
+                Assert.Contains("result.truncated", result.Result.Warnings);
+            }
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
+    public async Task ABlockedQueryEndsAtTheDeadlineAsATimeoutAndGivesItsPermitBack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            var query = new CqmQuery(
+                new CqmEntitySource("crm.Customers", "c"),
+                new CqmPage(2, 0),
+                select: [Item("id", "c.CustomerId")],
+                orderBy: [new CqmOrderBy(new CqmFieldExpression("c.CustomerId"), CqmSortDirection.Asc)]);
+
+            await using var blocker = new Microsoft.Data.SqlClient.SqlConnection(fixture.CatalogConnectionString);
+            await blocker.OpenAsync(timeout.Token);
+            await using var transaction = (Microsoft.Data.SqlClient.SqlTransaction)await blocker.BeginTransactionAsync(timeout.Token);
+            await using (var hold = blocker.CreateCommand())
+            {
+                hold.Transaction = transaction;
+                hold.CommandText = "SELECT TOP (1) CustomerId FROM crm.Customers WITH (TABLOCKX, HOLDLOCK);";
+                await hold.ExecuteScalarAsync(timeout.Token);
+            }
+
+            await using var executor = new SqlServerQueryExecutor(fixture.CatalogConnectionString, new SqlServerExecutionOptions { TimeoutSeconds = 2, MaxConcurrentQueries = 1, MaxQueuedQueries = 0 });
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var blocked = await executor.ExecuteAsync(query, snapshot, cancellationToken: timeout.Token);
+            started.Stop();
+
+            Assert.False(blocked.Succeeded);
+            Assert.Equal("execution.timeout", Assert.Single(blocked.Errors).Code);
+            Assert.True(started.Elapsed < TimeSpan.FromSeconds(20), $"The blocked query took {started.Elapsed}.");
+
+            await transaction.RollbackAsync(timeout.Token);
+            var after = await executor.ExecuteAsync(query, snapshot, cancellationToken: timeout.Token);
+            Assert.True(after.Succeeded, Describe(after));
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
     private static async Task<CatalogSnapshot> Snapshot(SqlServerReportingCatalogFixture fixture, CancellationToken cancellationToken)
     {
         var introspector = new SqlServerCatalogIntrospector(

@@ -4,6 +4,8 @@ The gateway is a **read-only** data service; it does not claim complete OData. T
 matrix for the v1 profile ([ADR 0026](decisions/0026-odata-read-only-profile.md)). Anything marked *no* answers an explicit
 error (501 with a stable `code`, or 405 for writes), never a partial or silently different result.
 
+> Links to decisions, the backlog, status and QA pages resolve in the source repository, not in a release archive.
+
 Enable it with `Features:OData=true`; every route requires an OAuth access token (resource `…/odata`).
 
 ## Service surface
@@ -18,7 +20,7 @@ Enable it with `Features:OData=true`; every route requires an OAuth access token
 | Collection `GET Set` | yes | server-driven paging, deterministic key order |
 | Entity by key `Set(1)`, `Set(A=1,B='x')` | yes | parentheses syntax; slash-key syntax no |
 | `Set/$count` | yes | `text/plain`, honours `$filter` |
-| Property value, `$value`, `$ref`, `$entity`, `$batch` | no | 501 on `GET`; any non-`GET` method is 405 first |
+| Property value, `$value`, `$ref`, `$batch` | no | 501 on `GET`; any non-`GET` method is 405 first. `/odata/$entity` is not a route (404) |
 | Navigation properties, `$expand` | no | v2; 501 |
 | Writes (`POST`, `PUT`, `PATCH`, `DELETE`) | never | 405 `Allow: GET` |
 | Actions, functions, singletons, enums, spatial | no | |
@@ -34,7 +36,7 @@ Enable it with `Features:OData=true`; every route requires an OAuth access token
 | `$count=true` | yes | `@odata.count`, a separate controlled count query |
 | `$format=json` | data requests only | other formats 406; on the service document and `$metadata` it is 400 `odata.invalidQueryOption`; `odata.metadata=full` is accepted by `$format` but refused (406) in `Accept` |
 | `$skiptoken` | no | links use `$skip`; 501 |
-| `$search`, `$apply`, `$compute`, `$levels`, `$id`, `$deltatoken` | no | v3 candidates; 501 |
+| `$search`, `$apply`, `$compute`, `$levels`, `$id`, `$deltatoken`, `$entity` | no | v3 candidates; 501 |
 | Parameter aliases `@p` | no | 501 `odata.unsupportedFilter` (v2 candidate) |
 
 ## `$filter`
@@ -47,7 +49,7 @@ Enable it with `Features:OData=true`; every route requires an OAuth access token
 | String | `contains startswith endswith length tolower toupper trim concat substring` |
 | Date | `year month day` |
 | Number | `round floor ceiling` |
-| Not supported | `has`, `indexof`, `hour/minute/second`, `now`, `date`, `time`, `cast`, `isof`, `any/all`, lambda, geo, `matchesPattern` — 501 `odata.unsupportedFilter` |
+| Not supported | `indexof`, `hour/minute/second`, `now`, `date`, `time`, `cast`, `isof`, `any/all`, lambda, geo, `matchesPattern` — 501 `odata.unsupportedFilter`. `has` is always 400 `odata.invalidQueryOption`: the model has no enum types |
 
 A bare Boolean property is a valid condition (`$filter=Active`, `not Active`). Comparisons follow SQL three-valued logic: a
 NULL operand is neither equal nor unequal, so `x ne 5` and `not (x eq 5)` do not return rows where `x` is NULL; test NULL

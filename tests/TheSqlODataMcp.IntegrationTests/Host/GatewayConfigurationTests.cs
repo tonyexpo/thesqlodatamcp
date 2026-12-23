@@ -48,6 +48,31 @@ public sealed class GatewayConfigurationTests
     }
 
     [Theory]
+    [InlineData(101, 10_485_760, 64, "MaxConcurrentQueries")]
+    [InlineData(0, 10_485_760, 64, "MaxConcurrentQueries")]
+    [InlineData(8, 10_485_760, -1, "MaxQueuedQueries")]
+    [InlineData(8, 10_485_760, 5_000, "MaxQueuedQueries")]
+    [InlineData(100, 20_971_520, 64, "buffered result data")]
+    public void ConcurrencyAndResultBudgetsThatCouldExhaustTheHostFailValidation(int concurrent, int resultBytes, int queued, string expected)
+    {
+        var options = new GatewayOptions
+        {
+            DataSource = new DataSourceSection
+            {
+                ConnectionString = "Server=unused;Database=unused;User Id=user;Password=secret",
+                IncludedSchemas = ["dbo"],
+            },
+            ControlStore = new ControlStoreSection { ConnectionString = "Data Source=unused.db" },
+            Query = new QuerySection { MaxConcurrentQueries = concurrent, MaxResultBytes = resultBytes, MaxQueuedQueries = queued },
+        };
+
+        var result = new GatewayOptionsValidator(AppContext.BaseDirectory).Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(result.Failures ?? [], failure => failure.Contains(expected, StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData("0")]
     [InlineData("-5")]
     [InlineData("5000")]
@@ -144,6 +169,21 @@ public sealed class GatewayConfigurationTests
         Assert.Contains("Admin:BootstrapToken", message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    [InlineData("abababababababababababababababababab")]
+    [InlineData("my-changeme-token-for-the-admin-surface")]
+    [InlineData("Password-Password-Password-Password")]
+    [InlineData("<generate: openssl rand -base64 48>")]
+    [InlineData("<a-placeholder-copied-from-a-guide-0123456789>")]
+    public async Task APredictableAdminTokenFailsStartupWithoutEchoingIt(string token)
+    {
+        var message = await CaptureStartupFailureAsync(settings => settings["Admin:BootstrapToken"] = token);
+        Assert.NotNull(message);
+        Assert.Contains("Admin:BootstrapToken", message, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ForwardedHeadersWithoutATrustListFailStartup()
     {
@@ -211,6 +251,175 @@ public sealed class GatewayConfigurationTests
         var message = await CaptureStartupFailureAsync(settings => settings["Query:DefaultPageSize"] = "5001");
         Assert.NotNull(message);
         Assert.Contains("Query:DefaultPageSize", message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Hostng:PublicBaseUrl", "Hostng", "Hosting")]
+    [InlineData("Feature:OData", "Feature", "Features")]
+    [InlineData("Oauth2:DynamicRegistrationLimit", "Oauth2", "OAuth")]
+    public async Task AMisspelledTopLevelSectionFailsStartupWithASuggestion(string key, string unknown, string suggestion)
+    {
+        var message = await CaptureStartupFailureAsync(settings => settings[key] = "x");
+
+        Assert.NotNull(message);
+        Assert.Contains($"Unknown configuration section '{unknown}'", message, StringComparison.Ordinal);
+        Assert.Contains($"Did you mean '{suggestion}'?", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UnrelatedSectionsAndLeafValuesAreNotMistakenForTypos()
+    {
+        // Host sections and plain environment-style leaves (PATH, HOME, ...) must never trip the typo check.
+        var message = await CaptureStartupFailureAsync(settings =>
+        {
+            settings["Kestrel:Limits:MaxConcurrentConnections"] = "100";
+            settings["HostFiltering:AllowedHosts"] = "*";
+            settings["SOME_ENVIRONMENT_VARIABLE"] = "value";
+        });
+
+        Assert.Null(message);
+    }
+
+    [Fact]
+    public async Task OnlyNearMissesInEnvironmentVariablesAreReportedAndOtherProgramsVariablesAreIgnored()
+    {
+        var unrelated = "__UNRELATED_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var typo = "Hostng__PublicBaseUrl";
+        Environment.SetEnvironmentVariable(unrelated + "__X", "1"); // an unnamed parent section, as a Nix profile creates
+        try
+        {
+            var clean = await CaptureStartupFailureAsync(static _ => { });
+            Assert.Null(clean);
+
+            Environment.SetEnvironmentVariable(typo, "https://x.example");
+            var failed = await CaptureStartupFailureAsync(static _ => { });
+            Assert.NotNull(failed);
+            Assert.Contains("Unknown configuration section 'Hostng'", failed, StringComparison.Ordinal);
+            Assert.DoesNotContain("UNRELATED", failed, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(unrelated + "__X", null);
+            Environment.SetEnvironmentVariable(typo, null);
+        }
+    }
+
+    [Theory]
+    [InlineData("Smtp__Host")]
+    [InlineData("Docker__Host")]
+    [InlineData("Quartz__Jobs__0")]
+    [InlineData("Proxy__Url")]
+    public async Task EnvironmentVariablesOfOtherProgramsAreNotMistakenForTypos(string name)
+    {
+        // CFG-01: a loose edit-distance threshold would reject unrelated sections that merely look a little like Mcp, Query or Admin.
+        Environment.SetEnvironmentVariable(name, "1");
+        try
+        {
+            Assert.Null(await CaptureStartupFailureAsync(static _ => { }));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(name, null);
+        }
+    }
+
+    [Fact]
+    public void ConfigurationFailuresAreReportedWithoutAStackTraceOrSecrets()
+    {
+        var errors = new[] { "DataSource:ConnectionString is required.", "Query:DefaultPageSize must be between 1 and 5000." };
+        Assert.True(GatewayStartupFailure.TryGetErrors(new GatewayConfigurationException(errors), out var fromGateway));
+        Assert.Equal(errors, fromGateway);
+        Assert.True(GatewayStartupFailure.TryGetErrors(
+            new Microsoft.Extensions.Options.OptionsValidationException("name", typeof(GatewayOptions), errors), out var fromOptions));
+        Assert.Equal(errors, fromOptions);
+        Assert.False(GatewayStartupFailure.TryGetErrors(new InvalidOperationException("a real defect"), out _));
+
+        using var writer = new StringWriter();
+        var exitCode = GatewayStartupFailure.Report(errors, writer);
+
+        var text = writer.ToString();
+        Assert.Equal(78, exitCode);
+        Assert.Contains("cannot start", text, StringComparison.Ordinal);
+        Assert.Contains(" - DataSource:ConnectionString is required.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("   at ", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Exception", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("range")]
+    [InlineData("typo")]
+    [InlineData("malformedFile")]
+    public async Task ARealProcessWithInvalidConfigurationExitsWithCode78AndPrintsNoStackTrace(string mode)
+    {
+        var misspelledSection = mode == "typo";
+        // The real entry point, in a child process: the pipeline is built and the host started exactly as for an operator.
+        var runtimeConfig = Path.Combine(AppContext.BaseDirectory, "TheSqlODataMcp.IntegrationTests.runtimeconfig.json");
+        var depsFile = Path.Combine(AppContext.BaseDirectory, "TheSqlODataMcp.IntegrationTests.deps.json");
+        var web = Path.Combine(AppContext.BaseDirectory, "TheSqlODataMcp.Web.dll");
+        Assert.True(File.Exists(runtimeConfig) && File.Exists(depsFile) && File.Exists(web), "the host assembly and its runtime files must be in the test output");
+
+        using var directory = new TemporaryDirectory();
+        var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = Path.GetDirectoryName(directory.DatabasePath)!,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+        };
+        foreach (var argument in new[] { "exec", "--runtimeconfig", runtimeConfig, "--depsfile", depsFile, web })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
+        start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+        start.Environment["DataSource__ConnectionString"] = "Server=unused;User Id=u;Password=never-printed-secret";
+        start.Environment["DataSource__IncludedSchemas__0"] = "sales";
+        start.Environment["ControlStore__ConnectionString"] = $"Data Source={directory.DatabasePath}";
+        if (mode == "malformedFile")
+        {
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(directory.DatabasePath)!, "appsettings.json"), "{ \"DataSource\": { not json");
+        }
+
+        if (misspelledSection)
+        {
+            start.Environment["Hostng__PublicBaseUrl"] = "https://x.example";
+        }
+        else if (mode == "range")
+        {
+            start.Environment["Query__DefaultPageSize"] = "999999";
+        }
+
+        using var process = System.Diagnostics.Process.Start(start)!;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        try
+        {
+            var error = await process.StandardError.ReadToEndAsync(timeout.Token);
+            var output = await process.StandardOutput.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+
+            Assert.Equal(78, process.ExitCode);
+            Assert.Contains("cannot start: the configuration is invalid", error, StringComparison.Ordinal);
+            Assert.Contains(
+                mode switch
+                {
+                    "typo" => "Unknown configuration section 'Hostng'",
+                    "malformedFile" => "Failed to load configuration from file",
+                    _ => "Query:DefaultPageSize",
+                },
+                error,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain("Unhandled exception", error + output, StringComparison.Ordinal);
+            Assert.DoesNotContain("   at ", error + output, StringComparison.Ordinal);
+            Assert.DoesNotContain("never-printed-secret", error + output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
     }
 
     private static async Task<string?> CaptureStartupFailureAsync(Action<Dictionary<string, string?>> configure)

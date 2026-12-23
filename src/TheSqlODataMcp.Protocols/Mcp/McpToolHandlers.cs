@@ -564,7 +564,8 @@ internal static class McpToolHandlers
     private static CallToolResult Rejected(IReadOnlyList<CqmValidationError> errors)
     {
         var first = errors[0];
-        var retryable = JsonApiProblems.StatusFor(first.Code) is 503 or 504;
+        // Schema drift needs an administrator to refresh the catalog: retrying the same call cannot help.
+        var retryable = JsonApiProblems.StatusFor(first.Code) is 503 or 504 && first.Code != "execution.sourceSchemaChanged";
         return Error(first.Code, JsonApiProblems.Sanitize(first), retryable, errors);
     }
 
@@ -639,5 +640,27 @@ internal static class McpToolHandlers
         writer.WriteEndArray();
     }
 
-    private static string Truncate(string text) => text.Length <= 64 ? text : text[..64];
+    private static string Truncate(string text)
+    {
+        // Caller-controlled text that reaches an exception message (and so a log line): bounded, and with control
+        // characters (CR/LF/escape) replaced so it cannot forge log entries.
+        var bounded = text.Length <= 64 ? text : text[..64];
+        return string.Create(bounded.Length, bounded, static (span, source) =>
+        {
+            for (var index = 0; index < source.Length; index++)
+            {
+                var current = source[index];
+                if (char.IsHighSurrogate(current) && index + 1 < source.Length && char.IsLowSurrogate(source[index + 1]))
+                {
+                    // A whole pair stays; a pair cut by the bound, or any lone surrogate, would make the JSON writer throw.
+                    span[index] = current;
+                    span[index + 1] = source[index + 1];
+                    index++;
+                    continue;
+                }
+
+                span[index] = char.IsControl(current) ? ' ' : char.IsSurrogate(current) ? '\uFFFD' : current;
+            }
+        });
+    }
 }

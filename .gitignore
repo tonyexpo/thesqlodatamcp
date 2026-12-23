@@ -26,6 +26,10 @@ packages/
 *.db
 *.db-shm
 *.db-wal
+*.db.lock
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite.lock
 *.keys
 
 # Local configuration and secret overrides
@@ -38,3 +42,13 @@ packages/
 
 # Local QA and gate evidence (AGENTS.md, Evidence)
 artifacts/
+
+# Secrets and local state that must never be committed
+*.sqlite
+*.sqlite3
+*.pfx
+*.pem
+*.p12
+appsettings.Production.json
+appsettings.*.local.json
+.env

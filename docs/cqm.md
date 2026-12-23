@@ -1,5 +1,7 @@
 # Canonical Query Model v1
 
+> Links to decisions, the backlog, status and QA pages resolve in the source repository, not in a release archive.
+
 The Canonical Query Model (CQM) is the one versioned, provider-neutral read-query contract that every protocol adapter produces. MCP, OData, JSON, and HTTP `QUERY` syntax never reaches the SQL Server provider directly.
 
 The normative contract is the strict JSON Schema at [`src/TheSqlODataMcp.Core/Cqm/Schemas/cqm.v1.schema.json`](../src/TheSqlODataMcp.Core/Cqm/Schemas/cqm.v1.schema.json), also exposed at runtime by `CqmSchema.Json` / `CqmJson.SchemaJson`. ADR [0016](./decisions/0016-cqm-v1-contract.md) records the design and its boundaries.
@@ -25,6 +27,8 @@ The normative contract is the strict JSON Schema at [`src/TheSqlODataMcp.Core/Cq
   "includeTotalCount": false
 }
 ```
+
+`distinct: true` returns each distinct row of the projection; its `orderBy` may only use expressions or aliases the projection selects (`cqm.distinctOrderNotSelected` otherwise).
 
 `version`, `from`, and `page` are always required. `page` bounds returned pagination, not database work: source scans,
 joins, aggregates and total counts still consume source resources even though binding, typing, normalization,

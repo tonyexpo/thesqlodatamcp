@@ -24,6 +24,8 @@ internal sealed class SqlServerReportingCatalogFixture : IAsyncDisposable
         this.ownedContainer = ownedContainer;
     }
 
+    internal string MasterConnectionString => masterConnectionString;
+
     internal string CatalogConnectionString => new SqlConnectionStringBuilder(masterConnectionString)
     {
         InitialCatalog = DatabaseName,
@@ -49,6 +51,16 @@ internal sealed class SqlServerReportingCatalogFixture : IAsyncDisposable
 
     internal Task TeardownAsync(CancellationToken cancellationToken) =>
         ExecuteScriptAsync(SqlServerFixtureAssets.TeardownPath, cancellationToken);
+
+    /// <summary>Runs one statement as the fixture owner inside the catalog database (schema-drift probes only).</summary>
+    internal async Task ExecuteInCatalogAsync(string statement, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqlConnection(new SqlConnectionStringBuilder(masterConnectionString) { InitialCatalog = DatabaseName }.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = statement;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 
     internal async Task<bool> DatabaseExistsAsync(CancellationToken cancellationToken)
     {

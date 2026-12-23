@@ -3,6 +3,45 @@
 ## [Unreleased]
 
 ### Added
+- Milestone 6 / SQL-17 (2026-12-22, release candidate `1.0.0-rc.1`, frozen commit `aafee77`, delivery pending): the capability
+  reference (`docs/capabilities.md`), release notes, client and security matrix and the release-candidate record with the §29
+  crosswalk. The archives now ship the capability reference and the release notes, and the artifact smoke checks that the shipped
+  pages exist. New tests: audience enforcement at the protected endpoints (with a foreign audience and with another public
+  address), the OData refusals of `$levels`, `$id`, `$deltatoken`, `$entity`, `$value` and aliases, a separate YAML + Markdown
+  bootstrap pair through configuration, and hostile text literals on real SQL Server that leave the source unchanged.
+  `docs/odata.md` and `docs/security.md` were corrected where they disagreed with the code (`$entity` path, `has`, the audience
+  is the whole gateway).
+- Milestone 6 / SQL-16 (2026-12-22, ADR 0029, code `ce7e067`, delivery pending): packaging. `eng/publish-artifacts.sh` builds
+  deterministic self-contained `linux-x64` (`.tar.gz`) and `win-x64` (`.zip`) archives with the sample, the guides, licence,
+  third-party notices and both runtime notice files; a `Dockerfile` and `deploy/docker-compose.yml` (read-only root, no
+  capabilities, loopback port, `sample` profile with a throwaway SQL Server); a systemd unit and Windows launcher. The sample
+  database (`deploy/sample/`) is read through a `SELECT`-on-schema login with the audit table denied, covered by a real-SQL
+  test; `eng/smoke-artifact.sh` runs install, restart, same-version upgrade, restore to another directory, key loss and an
+  online-backup restore against real SQL Server, plus oversize bodies on real Kestrel. Operator guides in `docs/guides/`.
+  Unknown top-level configuration sections are refused (Q3-07), configuration failures exit with code 78 and no stack trace
+  (Q3-13), `THIRD-PARTY-NOTICES.md` is generated and checked (SC-07), stray key temp files are removed (REC-10 half), and a
+  clean first start logs no error (WAL enabled inside the migration gate; the Data Protection warm-up that read a missing table
+  is removed). Undeclared-length MCP bodies now answer 413 instead of 500 (Q4c-06).
+- SQL-16 QA: round 1 (`66265cd`) found two P1 (unquoted systemd `Environment=`, hygiene test red on `.env.example`) and P2s, fixed
+  in `a9f5f6b`; round 2 (`a9f5f6b`) found no P0/P1; its first-start race is fixed in `ce7e067`. Gates on `ce7e067`: 1,044
+  non-SQL, 3 fixture-static, 24/24 real SQL, artifact smoke 114 checks. Docker, Windows and a version upgrade are owner UAT.
+- Milestone 6 / SQL-15 (2026-12-22, ADR 0028, code `8cfccdb`, delivery pending): hardening of the finished gateway. The control
+  store now fails closed: a database with encrypted state is never given new keys (`security-key-mismatch`, recovered without a
+  restart when the right key file returns), a database from a newer gateway is refused untouched, a second instance is refused by
+  `<db>.lock` in both the key initializer and the catalog startup (and becomes ready by itself when the first exits), and
+  `/health/ready` probes the store through a fresh connection (read, write lock) so a deleted, replaced, corrupt or read-only
+  file flips readiness. One error surface (`UseGatewayExceptionHandling`): generic `500`/`503` problem documents with a trace id,
+  no stack or provider text, request faults left to Kestrel. Load is bounded (`QueryAdmission` with a bounded queue, one overall
+  deadline, byte budget on every column, startup caps on permits × result budget). Source errors map to stable codes
+  (`execution.sourceSchemaChanged` only for a missing object or column). Logs: a floor holds framework categories at Warning
+  whatever the configuration says, bearer tokens are read only from the `Authorization` header, every failed backoffice sign-in
+  is logged. OAuth/admin: client-address rate keys (IPv6 `/64`), registration gate and prune, `SanitizeName`, bootstrap-token
+  entropy, cookie and CSP policy. YAML aliases and merge keys are refused. Supply chain: NuGet audit on restore with source
+  mapping, Dependabot, `eng/verify-supply-chain.sh`; YamlDotNet 18.1.2 clears NU1903. New `docs/security.md`.
+- SQL-15 QA: round 1 (`9a86868`) and round 2 (`5395602`) found no P0/P1; the confirmed P2s were fixed with regression tests and
+  the 5 + 5 surviving mutants are recorded. Closes TS-05/10, OD-SEC-01, T2-06, T2-10, Q2c-03 (`cqm.distinctOrderNotSelected`),
+  QA8-04 and REC-09. Gates on `8cfccdb`: 1,020 non-SQL, 3 fixture-static, 23/23 real SQL.
+
 - Milestone 5 (2026-12-22, SQL-12…14, ADRs 0026–0027, code `a5afc5c`): read-only OData 4.01 profile (runtime EDM from the
   exposed catalog, service document, CSDL `$metadata`, collection/key/`$count` routes, `$select $filter $orderby $top $skip
   $count`, server-driven paging with `@odata.nextLink`, published capability matrix in `docs/odata.md`, explicit 4xx/501 for

@@ -14,6 +14,15 @@ public sealed record ClientRegistrationResult(int StatusCode, string? Error, str
     public static ClientRegistrationResult Failure(int status, string error, string description) => new(status, error, description, null);
 }
 
+/// <summary>Per-host state of dynamic registration: the registration gate and the prune throttle (shared by all requests).</summary>
+public sealed class ClientRegistrationState : IDisposable
+{
+    internal readonly SemaphoreSlim Gate = new(1, 1);
+    internal long LastPruneTicks = long.MinValue;
+
+    public void Dispose() => Gate.Dispose();
+}
+
 /// <summary>
 /// Bounded dynamic registration of public clients (RFC 7591, handoff §14). OpenIddict has no registration endpoint, so
 /// this application-owned service validates the metadata strictly, stores the client through OpenIddict's manager and
@@ -22,9 +31,10 @@ public sealed record ClientRegistrationResult(int StatusCode, string? Error, str
 /// </summary>
 public sealed class ClientRegistrationService(
     IOpenIddictApplicationManager applications,
-    IOpenIddictAuthorizationManager authorizations,
+    IOpenIddictTokenManager tokens,
     GatewaySettings settings,
     TimeProvider timeProvider,
+    ClientRegistrationState state,
     ILogger<ClientRegistrationService> logger)
 {
     public const int MaxBodyBytes = 8 * 1024;
@@ -34,9 +44,35 @@ public sealed class ClientRegistrationService(
     public const string CreatedAtProperty = "gateway.createdAt";
     public const string SourceProperty = "gateway.source";
     public const string SourceDynamic = "dcr";
-    private static readonly TimeSpan UnusedClientAge = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// How long a registration may sit without ever being used to obtain a token. Long enough for a person to finish the
+    /// consent page, short enough that an anonymous caller cannot hold the registration slots for long.
+    /// </summary>
+    internal static readonly TimeSpan UnusedClientAge = TimeSpan.FromMinutes(15);
+
+    /// <summary>Exposed so tests advance a clock by exactly the policy, not a copy of it.</summary>
+    public static TimeSpan UnusedClientAgeForTests => UnusedClientAge;
+
+    private static readonly TimeSpan PruneInterval = TimeSpan.FromSeconds(30);
+
+    // v1 is one process (SQLite control store), so a per-host gate makes count-prune-count-create atomic.
+    private SemaphoreSlim RegistrationGate => state.Gate;
 
     public async Task<ClientRegistrationResult> RegisterAsync(JsonElement body, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RegisterCoreAsync(body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // JsonElement.GetString throws on an escaped lone surrogate (\ud800) that parsing accepted: caller input, not a fault.
+            return Invalid("invalid_client_metadata", "The registration request contains text that is not valid Unicode.");
+        }
+    }
+
+    private async Task<ClientRegistrationResult> RegisterCoreAsync(JsonElement body, CancellationToken cancellationToken)
     {
         if (body.ValueKind != JsonValueKind.Object)
         {
@@ -85,9 +121,39 @@ public sealed class ClientRegistrationService(
         }
 
         var now = timeProvider.GetUtcNow();
+        await RegistrationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await RegisterCoreAsync(now, baseUrl, name, redirects, grants, responses, scopes, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            RegistrationGate.Release();
+        }
+    }
+
+    private async Task<ClientRegistrationResult> RegisterCoreAsync(
+        DateTimeOffset now,
+        Uri baseUrl,
+        string name,
+        List<string> redirects,
+        IReadOnlyList<string> grants,
+        IReadOnlyList<string> responses,
+        IReadOnlyList<string> scopes,
+        CancellationToken cancellationToken)
+    {
         if (await applications.CountAsync(cancellationToken).ConfigureAwait(false) >= settings.OAuth.DynamicRegistrationLimit)
         {
-            await PruneUnusedAsync(now, cancellationToken).ConfigureAwait(false);
+            // The scan is linear in the number of clients and an anonymous caller can trigger it, so it runs at most
+            // once per interval; between runs a full table simply answers 429.
+            var nowTicks = now.UtcTicks;
+            var last = Interlocked.Read(ref state.LastPruneTicks);
+            if (last == long.MinValue || nowTicks - last >= PruneInterval.Ticks)
+            {
+                await PruneUnusedAsync(now, cancellationToken).ConfigureAwait(false);
+                Interlocked.Exchange(ref state.LastPruneTicks, nowTicks);
+            }
+
             if (await applications.CountAsync(cancellationToken).ConfigureAwait(false) >= settings.OAuth.DynamicRegistrationLimit)
             {
                 GatewayLog.RegistrationLimitReached(logger, settings.OAuth.DynamicRegistrationLimit);
@@ -158,7 +224,11 @@ public sealed class ClientRegistrationService(
             });
     }
 
-    /// <summary>Deletes dynamically registered clients that never completed an authorization and are older than an hour.</summary>
+    /// <summary>
+    /// Deletes dynamically registered clients that never obtained any token row (an authorization code is one) and are older
+    /// than <see cref="UnusedClientAge"/>. A client an administrator approved keeps its slot until its token rows are
+    /// pruned by maintenance; only clients nobody approved are reclaimed here.
+    /// </summary>
     public async Task<int> PruneUnusedAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         var removed = 0;
@@ -180,18 +250,25 @@ public sealed class ClientRegistrationService(
         foreach (var application in candidates)
         {
             var id = await applications.GetIdAsync(application, cancellationToken).ConfigureAwait(false);
-            var hasAuthorization = false;
-            await foreach (var authorization in authorizations.FindByApplicationIdAsync(id!, cancellationToken).ConfigureAwait(false))
+            var hasToken = false;
+            await foreach (var token in tokens.FindByApplicationIdAsync(id!, cancellationToken).ConfigureAwait(false))
             {
-                _ = authorization;
-                hasAuthorization = true;
+                _ = token;
+                hasToken = true;
                 break;
             }
 
-            if (!hasAuthorization)
+            if (!hasToken)
             {
-                await applications.DeleteAsync(application, cancellationToken).ConfigureAwait(false);
-                removed++;
+                try
+                {
+                    await applications.DeleteAsync(application, cancellationToken).ConfigureAwait(false);
+                    removed++;
+                }
+                catch (OpenIddictExceptions.ConcurrencyException)
+                {
+                    // The maintenance tick or another registration removed it first.
+                }
             }
         }
 
@@ -235,7 +312,7 @@ public sealed class ClientRegistrationService(
         foreach (var character in value)
         {
             var category = char.GetUnicodeCategory(character);
-            if (category is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator
+            if (IsInvisiblePlaceholder(character) || category is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator
                 or UnicodeCategory.ParagraphSeparator or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned
                 or UnicodeCategory.Surrogate)
             {
@@ -252,8 +329,14 @@ public sealed class ClientRegistrationService(
             previousSpace = isSpace;
         }
 
-        return builder.ToString().Trim();
+        var result = builder.ToString().Trim();
+        // A name made only of punctuation or look-alike blanks would render as an empty heading on the consent page.
+        return result.Any(char.IsLetterOrDigit) ? result : string.Empty;
     }
+
+    /// <summary>Code points that render as blank but are letters or symbols to Unicode (Hangul fillers, braille blank).</summary>
+    private static bool IsInvisiblePlaceholder(char character) =>
+        character is '\u115F' or '\u1160' or '\u3164' or '\uFFA0' or '\u2800' or '\u180E';
 
     private static List<string> ReadRedirectUris(JsonElement body, out string? error)
     {

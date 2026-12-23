@@ -1,2 +1,8 @@
 # Preserve the authoritative imported handoff byte-for-byte.
 docs/AI_DATA_GATEWAY_HANDOFF.md -text
+
+# Scripts and unit files run on Linux (bind-mounted into containers, executed by systemd): never CRLF.
+*.sh text eol=lf
+*.service text eol=lf
+.dockerignore text eol=lf
+Dockerfile text eol=lf

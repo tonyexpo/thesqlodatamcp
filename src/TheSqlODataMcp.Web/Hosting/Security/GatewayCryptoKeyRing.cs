@@ -45,8 +45,21 @@ public sealed class GatewayCryptoKeyRing
 public sealed class GatewayControlStoreState
 {
     private volatile bool ready;
+    private volatile string? failureReason;
 
     public bool IsReady => ready;
 
-    public void MarkReady() => ready = true;
+    /// <summary>A stable readiness reason when initialization failed for a reason an operator must fix; null otherwise.</summary>
+    public string? FailureReason => failureReason;
+
+    public void MarkReady()
+    {
+        failureReason = null;
+        ready = true;
+    }
+
+    public void MarkFailed(string reason) => failureReason = reason;
+
+    /// <summary>A later attempt failed for a transient reason: an earlier blocking reason no longer describes the state.</summary>
+    public void ClearFailure() => failureReason = null;
 }

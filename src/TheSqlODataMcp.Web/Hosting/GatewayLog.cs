@@ -54,6 +54,15 @@ internal static partial class GatewayLog
     [LoggerMessage(EventId = 1016, Level = LogLevel.Warning, Message = "The security store is unavailable ({ExceptionType}); OAuth and the backoffice stay unavailable and initialization retries in {Seconds} seconds.")]
     public static partial void SecurityStoreUnavailable(ILogger logger, string exceptionType, int seconds);
 
+    [LoggerMessage(EventId = 1032, Level = LogLevel.Error, Message = "An unhandled error ended a request ({ExceptionType}); control store failure: {StoreFailure}; trace {TraceId}.")]
+    public static partial void UnhandledRequestFailure(ILogger logger, string exceptionType, bool storeFailure, string traceId);
+
+    [LoggerMessage(EventId = 1030, Level = LogLevel.Error, Message = "The control store cannot start: {Reason}. Fix the deployment (see the operations guide); initialization retries in {Seconds} seconds.")]
+    public static partial void SecurityStoreBlocked(ILogger logger, string reason, int seconds);
+
+    [LoggerMessage(EventId = 1031, Level = LogLevel.Information, Message = "Using the control store at {Path}.")]
+    public static partial void ControlStoreLocation(ILogger logger, string path);
+
     [LoggerMessage(EventId = 1017, Level = LogLevel.Information, Message = "Dynamic client registered with {RedirectUris} redirect URI(s).")]
     public static partial void ClientRegistered(ILogger logger, int redirectUris);
 
@@ -74,6 +83,9 @@ internal static partial class GatewayLog
 
     [LoggerMessage(EventId = 1023, Level = LogLevel.Information, Message = "Backoffice action {Action} finished with outcome {Outcome}.")]
     public static partial void AdminAction(ILogger logger, string action, string outcome);
+
+    [LoggerMessage(EventId = 1033, Level = LogLevel.Warning, Message = "A backoffice sign-in failed from {Remote}.")]
+    public static partial void AdminLoginFailed(ILogger logger, string remote);
 
     [LoggerMessage(EventId = 1024, Level = LogLevel.Warning, Message = "The audit event for backoffice action {Action} could not be stored because the control store is busy.")]
     public static partial void AdminAuditFailed(ILogger logger, string action);

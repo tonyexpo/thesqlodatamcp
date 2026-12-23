@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using TheSqlODataMcp.Core.Catalog;
 using TheSqlODataMcp.Persistence.CatalogStore;
+using TheSqlODataMcp.Web.Hosting.Security;
 
 namespace TheSqlODataMcp.Web.Hosting;
 
@@ -23,6 +24,7 @@ public sealed class CatalogStartupService : BackgroundService
     private readonly GatewaySettings settings;
     private readonly GatewayReadiness readiness;
     private readonly GatewayCatalog catalog;
+    private readonly ControlStoreInstanceLock instanceLock;
     private readonly ILogger<CatalogStartupService> logger;
 
     public CatalogStartupService(
@@ -31,6 +33,7 @@ public sealed class CatalogStartupService : BackgroundService
         GatewaySettings settings,
         GatewayReadiness readiness,
         GatewayCatalog catalog,
+        ControlStoreInstanceLock instanceLock,
         ILogger<CatalogStartupService> logger)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
@@ -38,6 +41,7 @@ public sealed class CatalogStartupService : BackgroundService
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(readiness);
         ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(instanceLock);
         ArgumentNullException.ThrowIfNull(logger);
 
         this.scopeFactory = scopeFactory;
@@ -45,6 +49,7 @@ public sealed class CatalogStartupService : BackgroundService
         this.settings = settings;
         this.readiness = readiness;
         this.catalog = catalog;
+        this.instanceLock = instanceLock;
         this.logger = logger;
     }
 
@@ -53,6 +58,36 @@ public sealed class CatalogStartupService : BackgroundService
         GatewayLog.StartupBegun(logger, settings.BootstrapMode);
         LogTrustConfiguration();
         readiness.ReportStarting();
+
+        // Never migrate or activate under another process that owns the control store. A refused or unusable lock is retried
+        // like every other control-store failure: the other instance may exit, an operator may fix the directory.
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                instanceLock.Acquire(settings.ControlStoreFilePath);
+                break;
+            }
+            catch (ControlStoreInUseException)
+            {
+                readiness.ReportNotReady(GatewayReadinessReasons.ControlStoreInUse);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                readiness.ReportNotReady(GatewayReadinessReasons.ControlStoreUnavailable);
+                GatewayLog.ControlStoreUnavailable(logger, exception.GetType().Name, settings.BootstrapRetrySeconds);
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(settings.BootstrapRetrySeconds), stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                GatewayLog.StartupStopped(logger);
+                return;
+            }
+        }
 
         var rejections = 0;
         while (!stoppingToken.IsCancellationRequested)

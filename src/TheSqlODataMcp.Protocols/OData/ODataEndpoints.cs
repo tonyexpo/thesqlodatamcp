@@ -114,7 +114,7 @@ public static class ODataEndpoints
         {
             var first = result.Errors[0];
             var status = StatusFor(first.Code);
-            if (status >= 500)
+            if (status >= 500 || first.Code.StartsWith("execution.", StringComparison.Ordinal))
             {
                 ODataLog.QueryFailed(logger, context.TraceIdentifier, first.Code, snapshot.RevisionId);
             }
@@ -123,7 +123,7 @@ public static class ODataEndpoints
                 ODataLog.QueryRejected(logger, context.TraceIdentifier, first.Code, result.Errors.Count, snapshot.RevisionId);
             }
 
-            await WriteErrorAsync(context, status, first.Code, first.Message, null, result.Errors).ConfigureAwait(false);
+            await WriteErrorAsync(context, status, first.Code, JsonApiProblems.Sanitize(first), null, result.Errors).ConfigureAwait(false);
             return;
         }
 
@@ -249,7 +249,7 @@ public static class ODataEndpoints
             {
                 writer.WriteStartObject();
                 writer.WriteString("code", detail.Code);
-                writer.WriteString("message", detail.Message);
+                writer.WriteString("message", JsonApiProblems.Sanitize(detail));
                 writer.WriteString("target", detail.Path);
                 writer.WriteEndObject();
             }

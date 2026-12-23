@@ -98,31 +98,49 @@ internal sealed class GatewayTestHost : WebApplicationFactory<Program>
     }
 }
 
-/// <summary>Captures formatted log messages so tests can prove secrets never reach the log pipeline.</summary>
+/// <summary>
+/// Captures log output so tests can prove secrets never reach the log pipeline. <see cref="Messages"/> keeps the rendered
+/// messages; <see cref="Everything"/> additionally carries the category, the structured state values, the scopes and the
+/// full exception text (inner exceptions included), which is where leaks hide.
+/// </summary>
 internal sealed class LogCapture : ILoggerProvider
 {
     private readonly ConcurrentQueue<string> messages = new();
+    private readonly ConcurrentQueue<string> everything = new();
 
     public IReadOnlyCollection<string> Messages => messages.ToArray();
 
-    public ILogger CreateLogger(string categoryName) => new CaptureLogger(this);
+    public IReadOnlyCollection<string> Everything => everything.ToArray();
+
+    public ILogger CreateLogger(string categoryName) => new CaptureLogger(this, categoryName);
 
     public void Dispose()
     {
     }
 
-    private sealed class CaptureLogger(LogCapture owner) : ILogger
+    private sealed class CaptureLogger(LogCapture owner, string category) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
+            where TState : notnull
+        {
+            owner.everything.Enqueue($"[scope] {category}: {Describe(state)}");
+            return null;
+        }
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             ArgumentNullException.ThrowIfNull(formatter);
-            owner.messages.Enqueue(formatter(state, exception));
+            var message = formatter(state, exception);
+            owner.messages.Enqueue(message);
+            owner.everything.Enqueue($"[{logLevel}] {category} ({eventId.Id}): {message} | {Describe(state)} | {exception}");
         }
+
+        private static string Describe<TState>(TState state) =>
+            state is IEnumerable<KeyValuePair<string, object?>> pairs
+                ? string.Join("; ", pairs.Select(static pair => $"{pair.Key}={pair.Value}"))
+                : state?.ToString() ?? string.Empty;
     }
 }
 

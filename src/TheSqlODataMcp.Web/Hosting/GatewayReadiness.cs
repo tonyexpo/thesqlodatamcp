@@ -10,6 +10,9 @@ public static class GatewayReadinessReasons
     public const string Starting = "starting";
     public const string SecurityStoreStarting = "security-store-starting";
     public const string ControlStoreUnavailable = "control-store-unavailable";
+    public const string SecurityKeyMismatch = "security-key-mismatch";
+    public const string ControlStoreNewerThanBinary = "control-store-newer-than-binary";
+    public const string ControlStoreInUse = "control-store-in-use";
     public const string SourceUnavailable = "source-unavailable";
     public const string SourceLoginFailed = "source-login-failed";
     public const string SourcePermissionDenied = "source-permission-denied";

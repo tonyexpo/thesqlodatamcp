@@ -249,6 +249,28 @@ public sealed class ODataTests
         Assert.Equal(HttpStatusCode.BadRequest, wrongKey.StatusCode);
     }
 
+    [Theory]
+    [InlineData("sales_Customers", "CreatedAt gt 2024-01-01T02:00:00+02:00", "2024-01-01T00:00:00", CanonicalScalarType.DateTime)]
+    [InlineData("sales_Customers", "CreatedAt gt 2024-01-01T00:30:00-05:00", "2024-01-01T05:30:00", CanonicalScalarType.DateTime)]
+    [InlineData("sales_Customers", "CreatedAt gt 2024-01-01T00:00:00Z", "2024-01-01T00:00:00", CanonicalScalarType.DateTime)]
+    [InlineData("sales_OrderLines", "ShippedAt ge 2024-01-01T00:30:00+02:00", "2024-01-01T00:30:00+02:00", CanonicalScalarType.DateTimeOffset)]
+    [InlineData("sales_OrderLines", "ShippedAt ge 2024-01-01T00:00:00Z", "2024-01-01T00:00:00+00:00", CanonicalScalarType.DateTimeOffset)]
+    public async Task TemporalFilterLiteralsAreConvertedToUtcForDateTimeAndKeepTheirOffsetForDateTimeOffset(string set, string filter, string expected, CanonicalScalarType type)
+    {
+        // T2-06: the value reaching the compiler is pinned, whatever time zone the host runs in.
+        await using var fixture = await ODataFixture.StartAsync();
+        fixture.Respond(1);
+
+        using var response = await fixture.Client.GetAsync($"/odata/{set}?$filter={Uri.EscapeDataString(filter)}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var comparison = Assert.IsType<CqmOperatorExpression>(Assert.Single(fixture.Captured).Where);
+        var literal = Assert.IsType<CqmLiteralExpression>(comparison.Arguments[1]);
+        Assert.Equal(expected, literal.Value.GetString());
+        Assert.Equal(type, literal.Type);
+        fixture.AssertCompilable();
+    }
+
     [Fact]
     public async Task TheCountPathReturnsPlainTextAndHonoursFilter()
     {
@@ -272,6 +294,14 @@ public sealed class ODataTests
     [InlineData("/odata/sales_Customers?$search=ada", 501, "odata.unsupportedQueryOption")]
     [InlineData("/odata/sales_Customers?$compute=Balance%20mul%202%20as%20X", 501, "odata.unsupportedQueryOption")]
     [InlineData("/odata/sales_Customers?$skiptoken=abc", 501, "odata.unsupportedQueryOption")]
+    [InlineData("/odata/sales_Customers?$levels=2", 501, "odata.unsupportedQueryOption")]
+    [InlineData("/odata/sales_Customers?$id=x", 501, "odata.unsupportedQueryOption")]
+    [InlineData("/odata/sales_Customers?$deltatoken=x", 501, "odata.unsupportedQueryOption")]
+    [InlineData("/odata/sales_Customers?$filter=Name%20eq%20@p&@p='a'", 501, "odata.unsupportedFilter")]
+    [InlineData("/odata/sales_Customers?$filter=Active%20has%20Nope", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers(1)/Name/$value", 501, "odata.notImplemented")]
+    [InlineData("/odata/sales_Customers?$entity=x", 501, "odata.unsupportedQueryOption")]
+    [InlineData("/odata/$entity?$id=x", 404, "odata.notFound")]
     [InlineData("/odata/sales_Customers?$frobnicate=1", 400, "odata.invalidQueryOption")]
     [InlineData("/odata/sales_Customers?$top=1&$top=2", 400, "odata.invalidQueryOption")]
     [InlineData("/odata/sales_Customers?$top=-1", 400, "odata.invalidQueryOption")]
@@ -572,6 +602,14 @@ public sealed class ODataTests
         Assert.Equal(status, (int)response.StatusCode);
         using var document = JsonDocument.Parse(text);
         Assert.Equal(code, document.RootElement.GetProperty("error").GetProperty("code").GetString());
+        if (code.StartsWith("execution.", StringComparison.Ordinal))
+        {
+            Assert.DoesNotContain("hunter2", text, StringComparison.Ordinal);
+        }
+
+        // An execution failure is an operational event (Warning), a validation rejection is routine traffic (Information).
+        var failed = fixture.Host.Logs.Everything.Any(static line => line.Contains("Query failed", StringComparison.Ordinal));
+        Assert.Equal(code.StartsWith("execution.", StringComparison.Ordinal), failed);
     }
 
     [Fact]
@@ -689,7 +727,12 @@ public sealed class ODataTests
             new PhysicalObjectIdentity("sales", "Audit"),
             CatalogObjectKind.Table,
             [Field("AuditId", 0, CanonicalScalarType.Int32, false)],
-            [new CatalogKey("PK_Audit", ["AuditId"], isPrimary: true)]);
+            [new CatalogKey("PK_Audit", ["AuditId"], isPrimary: true)],
+            relationships:
+            [
+                new CatalogRelationship("FK_Audit_Customers", new PhysicalObjectIdentity("sales", "Customers"), [new RelationshipFieldPair("AuditId", "CustomerId")], "Which customer an audit row concerns."),
+                new CatalogRelationship("FK_Audit_Secrets", new PhysicalObjectIdentity("sales", "Secrets"), [new RelationshipFieldPair("AuditId", "SecretId")]),
+            ]);
         var secrets = new TechnicalEntity(
             new PhysicalObjectIdentity("sales", "Secrets"),
             CatalogObjectKind.Table,

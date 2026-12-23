@@ -306,6 +306,58 @@ public sealed class SqlServerVocabularyIntegrationTests
 
     [Fact]
     [Trait("Category", "SqlServerIntegration")]
+    public async Task HostileTextLiteralsAreOnlyDataAndTheSourceStaysUnchanged()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
+        try
+        {
+            await fixture.BootstrapAsync(timeout.Token);
+            var snapshot = await Snapshot(fixture, timeout.Token);
+            await using var executor = new SqlServerQueryExecutor(
+                fixture.CatalogConnectionString,
+                new SqlServerExecutionOptions { TimeoutSeconds = 30, MaxConcurrentQueries = 2 });
+            var before = await Scalar(fixture, "SELECT COUNT_BIG(*) FROM crm.Customers", timeout.Token);
+            Assert.True(before > 0);
+
+            string[] hostile =
+            [
+                "x'; DROP TABLE crm.Customers; --",
+                "Robert'); DELETE FROM crm.Customers; --",
+                "' OR 1=1 --",
+                "'; UPDATE crm.Customers SET DisplayName = 'pwned'; --",
+                "\"; EXEC xp_cmdshell 'whoami'; --",
+            ];
+
+            foreach (var text in hostile)
+            {
+                foreach (var op in new[] { CqmOperator.Eq, CqmOperator.Contains, CqmOperator.StartsWith })
+                {
+                    var result = await executor.ExecuteAsync(
+                        new CqmQuery(
+                            new CqmEntitySource("crm.Customers", "c"),
+                            Wide,
+                            select: [Item("n", new CqmAggregateExpression(CqmAggregate.Count))],
+                            where: Op(op, Field("c.DisplayName"), Lit(text))),
+                        snapshot,
+                        cancellationToken: timeout.Token);
+
+                    Assert.True(result.Succeeded, op + " " + text + ": " + Describe(result));
+                    Assert.Equal(0L, Convert.ToInt64(result.Result!.Rows[0][0], CultureInfo.InvariantCulture));
+                }
+            }
+
+            Assert.Equal(before, await Scalar(fixture, "SELECT COUNT_BIG(*) FROM crm.Customers", timeout.Token));
+            Assert.Equal(0L, await Scalar(fixture, "SELECT COUNT_BIG(*) FROM crm.Customers WHERE DisplayName = 'pwned'", timeout.Token));
+        }
+        finally
+        {
+            await fixture.TeardownAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SqlServerIntegration")]
     public async Task EscapedTextMatchingFindsMetacharactersLiterallyAndNeverAsWildcards()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));

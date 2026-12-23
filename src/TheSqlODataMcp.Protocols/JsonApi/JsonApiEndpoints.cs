@@ -272,9 +272,12 @@ public static class JsonApiEndpoints
                 buffer.Write(chunk, 0, read);
             }
         }
-        catch (BadHttpRequestException)
+        catch (BadHttpRequestException exception)
         {
-            return BodyResult.Fail("request.tooLarge", $"The request body exceeds the {maxBytes:N0}-byte limit.");
+            // 413 is the size cap; any other framing fault (a corrupt chunk, a body timeout) is the caller's, never a 500.
+            return exception.StatusCode == StatusCodes.Status413PayloadTooLarge
+                ? BodyResult.Fail("request.tooLarge", $"The request body exceeds the {maxBytes:N0}-byte limit.")
+                : BodyResult.Fail(CqmValidationErrorCodes.JsonInvalid, "The request body could not be read.");
         }
 
         if (buffer.Length == 0)

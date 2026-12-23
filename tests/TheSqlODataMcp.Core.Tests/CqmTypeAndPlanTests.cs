@@ -183,6 +183,50 @@ public sealed class CqmTypeAndPlanTests
     }
 
     [Fact]
+    public void ADistinctQueryOrderedByAnUnselectedExpressionIsAStableValidationError()
+    {
+        var query = new CqmQuery(
+            new CqmEntitySource("sales.Invoices", "i"),
+            new CqmPage(10, 0),
+            select: [Item("id", "i.InvoiceId")],
+            orderBy: [new CqmOrderBy(new CqmFieldExpression("i.NetAmount"), CqmSortDirection.Asc)],
+            distinct: true);
+
+        var result = CqmQueryPlanner.Plan(Bind(query));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(result.Errors, error => error.Code == CqmValidationErrorCodes.DistinctOrderNotSelected && error.Path == "$.orderBy[0].expression");
+    }
+
+    [Fact]
+    public void ADistinctQueryMayBeOrderedBySelectedExpressionsAndAliases()
+    {
+        var byField = new CqmQuery(
+            new CqmEntitySource("sales.Invoices", "i"),
+            new CqmPage(10, 0),
+            select: [Item("id", "i.InvoiceId")],
+            orderBy: [new CqmOrderBy(new CqmFieldExpression("i.InvoiceId"), CqmSortDirection.Asc)],
+            distinct: true);
+        var byAlias = new CqmQuery(
+            new CqmEntitySource("sales.Invoices", "i"),
+            new CqmPage(10, 0),
+            select: [Item("id", "i.InvoiceId")],
+            orderBy: [new CqmOrderBy(new CqmAliasExpression("id"), CqmSortDirection.Desc)],
+            distinct: true);
+
+        Assert.True(CqmQueryPlanner.Plan(Bind(byField)).Succeeded);
+        Assert.True(CqmQueryPlanner.Plan(Bind(byAlias)).Succeeded);
+
+        // The same unselected key is fine when the query is not distinct.
+        var notDistinct = new CqmQuery(
+            new CqmEntitySource("sales.Invoices", "i"),
+            new CqmPage(10, 0),
+            select: [Item("id", "i.InvoiceId")],
+            orderBy: [new CqmOrderBy(new CqmFieldExpression("i.NetAmount"), CqmSortDirection.Asc)]);
+        Assert.True(CqmQueryPlanner.Plan(Bind(notDistinct)).Succeeded);
+    }
+
+    [Fact]
     public void CapabilitiesExposeTheV1Vocabulary()
     {
         Assert.Contains(CqmOperator.And, CqmCapabilities.Operators);

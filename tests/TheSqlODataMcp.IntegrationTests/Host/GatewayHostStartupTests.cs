@@ -141,6 +141,37 @@ public sealed class GatewayHostStartupTests
     }
 
     [Fact]
+    public async Task ASeparateYamlAndMarkdownBootstrapPairIsAppliedThroughConfigurationToARunningHost()
+    {
+        const string yaml = "catalogVersion: \"1.0\"\nentities:\n  - source: \"sales.Secrets\"\n    exposed: false\n";
+
+        using var control = new TemporaryDirectory();
+        await using (var plain = GatewayTestHost.Create(control.DatabasePath, new FakeCatalogSource(TestCatalogWithHidden.Create())))
+        {
+            using var plainClient = plain.CreateClient();
+            var baseline = await GatewayTestHttp.WaitForReadyAsync(plainClient, ReadinessTimeout);
+            Assert.Equal(3, baseline.GetProperty("entities").GetInt32());
+        }
+
+        using var directory = new TemporaryDirectory();
+        var yamlPath = directory.WriteFile("catalog.yaml", yaml);
+        var markdownPath = directory.WriteFile("catalog.md", "# Internal narrative\n");
+
+        await using var host = GatewayTestHost.Create(
+            directory.DatabasePath,
+            new FakeCatalogSource(TestCatalogWithHidden.Create()),
+            settings =>
+            {
+                settings["Catalog:BootstrapYamlPath"] = yamlPath;
+                settings["Catalog:BootstrapMarkdownPath"] = markdownPath;
+            });
+        using var client = host.CreateClient();
+
+        var ready = await GatewayTestHttp.WaitForReadyAsync(client, ReadinessTimeout);
+        Assert.Equal(2, ready.GetProperty("entities").GetInt32());
+    }
+
+    [Fact]
     public async Task InvalidBootstrapWithoutAnActiveRevisionIsNotReadyAndDoesNotRetry()
     {
         using var directory = new TemporaryDirectory();

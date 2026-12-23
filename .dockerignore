@@ -1,0 +1,12 @@
+# Allow-list: the image build needs only the sources, the build policy and the shipped samples.
+*
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!NuGet.config
+!LICENSE
+!THIRD-PARTY-NOTICES.md
+!src/**
+!deploy/sample/**
+**/bin
+**/obj

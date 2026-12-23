@@ -63,7 +63,8 @@ public sealed class ScaffoldConfigurationTests
         Assert.Equal("7.6.0", packageVersions["OpenIddict.Server.AspNetCore"]);
         Assert.Equal("7.6.0", packageVersions["OpenIddict.Validation.AspNetCore"]);
         Assert.Equal("7.6.0", packageVersions["OpenIddict.Validation.ServerIntegration"]);
-        Assert.Equal("16.3.0", packageVersions["YamlDotNet"]);
+        // Security floor (GHSA-r5w3-c3gf-w53h affects < 18.1.2): a newer patched version is fine, an older one is not.
+        Assert.True(Version.Parse(packageVersions["YamlDotNet"]) >= new Version(18, 1, 2), packageVersions["YamlDotNet"]);
         Assert.Equal("17.14.1", packageVersions["Microsoft.NET.Test.Sdk"]);
         Assert.Equal("2.9.3", packageVersions["xunit"]);
         Assert.Equal("3.1.4", packageVersions["xunit.runner.visualstudio"]);

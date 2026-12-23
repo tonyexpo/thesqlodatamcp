@@ -72,6 +72,7 @@ public static class CqmQueryPlanner
         }
 
         var analytical = IsAnalytical(bound.Query);
+        ValidateDistinctOrder(bound.Query, errors);
         ValidateGrouping(bound.Query, analytical, errors);
         ValidateJoins(bound.Query, errors);
         if (errors.Count > 0)
@@ -80,6 +81,35 @@ public static class CqmQueryPlanner
         }
 
         return CqmPlanResult.Success(new CqmPlan(bound, CqmNormalizer.Normalize(bound.Query), analytical, typeCheck.Columns));
+    }
+
+    /// <summary>
+    /// SELECT DISTINCT can only be ordered by what it returns (SQL Server error 145). Reported here as a stable validation error
+    /// instead of a generic execution failure. An empty projection selects every field of the source, so it is not checked.
+    /// </summary>
+    private static void ValidateDistinctOrder(CqmQuery query, List<CqmValidationError> errors)
+    {
+        if (!query.Distinct || query.Select.Count == 0)
+        {
+            return;
+        }
+
+        for (var index = 0; index < query.OrderBy.Count; index++)
+        {
+            var expression = query.OrderBy[index].Expression;
+            if (expression is CqmLiteralExpression or CqmAliasExpression)
+            {
+                continue;
+            }
+
+            if (!query.Select.Any(item => StructuralEquals(item.Expression, expression)))
+            {
+                errors.Add(new CqmValidationError(
+                    CqmValidationErrorCodes.DistinctOrderNotSelected,
+                    $"$.orderBy[{index}].expression",
+                    "A distinct query can only be ordered by an expression it selects."));
+            }
+        }
     }
 
     private static bool IsAnalytical(CqmQuery query) =>
