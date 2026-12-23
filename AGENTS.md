@@ -150,12 +150,13 @@ the two real-SQL test classes must run serialized (or with per-class databases);
 database. If neither `sql1` nor Docker is available, report the SQL gate as skipped: a skipped local run is not
 evidence.
 
-**Verification and QA cadence** (owner decisions D-02, 2026-11-30, and D-03, 2026-12-02). Local gates are the
-oracle for Milestone 2: GitHub Actions is not used and must not be claimed as evidence. Run one adversarial QA round
-every four development steps; commit locally between checkpoints, then push the range branch and open a PR at each
-QA. The owner merges between checkpoints. Required CI from the shared core block is replaced by these decisions for
-this project's M2. The workflow is `workflow_dispatch`-only: automatic runs on push and pull requests are disabled
-because the owner's Actions minutes are exhausted, and GitHub CI runs only when the owner requests it.
+**Verification and QA cadence** (owner decisions D-02, 2026-11-30, D-03, 2026-12-02, and D-04, 2026-12-23). Local gates are the
+oracle: GitHub Actions is not used and must not be claimed as evidence. Run adversarial QA rounds per changed scope; by
+D-04 (2026-12-23) completed work is merged directly into `main` without the PR workflow (superseding the PR/owner-merge
+part of D-01/D-02 for this repository), post-merge docs are committed directly to `main`, and UAT is deferred until the end
+of development; tag and release still require the owner's explicit approval. The workflow is `workflow_dispatch`-only:
+automatic runs on push and pull requests are disabled because the owner's Actions minutes are exhausted, and GitHub CI
+runs only when the owner requests it.
 
 **Product boundaries — never break:**
 - Read-only: no write path, no raw SQL or SQL fragments from callers, exactly one parameterized `SELECT` per operation.

@@ -12,8 +12,9 @@ Related: [release notes](release-notes.md), [capabilities](capabilities.md), [cl
 | --- | --- |
 | Version | `1.0.0-rc.1` (archive names `thesqlodatamcp-1.0.0-rc.1-linux-x64.tar.gz` and `…-win-x64.zip`) |
 | Initial frozen source commit | `aafee77d62a4747dbb5d04828fd36e6ee0d25445` on `claude/inspiring-cannon-x2874p` (Milestone 6 delivery, merged in PR #13 `fb26c1f`) |
-| Post-RC QA fix branch | `fix/post-rc-qa` (PR #21), initial fix candidate `366e203c21a762d457a1f29dc1c37c936d74ae43`, follow-up code candidate `2a52fc2ad570255eac23cf91e69a68c906b1c937` plus the docs realignment and gate record commits on the same PR |
-| Release commit | Not chosen yet: the owner merges PR #21 with a merge commit, then tags and rebuilds there |
+| Post-RC QA fixes | PR #21 (`fix/post-rc-qa`) merged into `main` as `8012cfc6de05…` on 2026-12-23 11:57 UTC; initial fix candidate `366e203c21a762d457a1f29dc1c37c936d74ae43`, follow-up code candidate `2a52fc2ad570255eac23cf91e69a68c906b1c937`, final QA/docs commit `e907d293d7c93f7369d8505d9af2c3b80b12977d` |
+| Dependency update | Dependabot #16 (minor/patch group) merged into `main` as `f18f8e93c7f721f53bf02df2c821dac81e460ec0` on 2026-12-23 12:04 UTC, followed by `d37c1b8` (exact-version baseline tests, regenerated `THIRD-PARTY-NOTICES.md`, OData 8.x Edm.Date/TimeOfDay obsolescence suppressions with ODL 9 migration notes): JsonSchema.Net 7.4.0, Markdig 0.45.0, AspNetCore.OData 9.7.1, EF Core 10.0.16, OpenIddict 7.10.1, MCP 1.4.2, Testcontainers.MsSql 4.17.0, xunit.runner.visualstudio 3.1.5 |
+| Release commit | Not chosen yet: the owner will decide after further development and the end-of-development UAT (D-04); current `main` at `d37c1b8` plus the post-merge docs record |
 | SDK and runtime | .NET SDK 10.0.116 for the initial cloud build; fix candidate verified locally with SDK 10.0.110 (`global.json` 10.0.110 `latestPatch`), self-contained runtime bundled in the archives |
 | Initial Linux archive SHA-256 | `f863ec4cc61e504b61f812c27559a206996d7edcd250b0a5e2ea0f3f091450b4` (initial `aafee77` build only — **superseded, do not publish**) |
 | Initial Windows archive SHA-256 | `727f6ee1be1a4bd505e6fba1dd18e787fbff9f0f5bcdfd3a0f992d48484152cd` (initial `aafee77` build only — **superseded, do not publish**) |
@@ -35,8 +36,9 @@ in six Markdown files (no code, test or script); build, formatter, Markdown link
 rerun on the frozen commit, and the adversarial QA round 2 passed on `82a3a70`. That evidence belongs to the superseded
 initial build. The post-RC fix candidate `366e203` passed a fresh adversarial QA round with **PASS_WITH_MINORS** (no P0/P1;
 one residual P2 on plus-only OData option values and one P3 test-coverage gap, both fixed in `2a52fc2`). The final delta QA
-on `963a6e2` also returned **PASS_WITH_MINORS** (no P0/P1; five P3 documentation/test findings fixed in the final PR #21
-commit). Final gate counts are below and in [status.md](status.md) and the PR #21 STOP report.
+on `963a6e2` also returned **PASS_WITH_MINORS** (no P0/P1; five P3 documentation/test findings fixed in `e907d29`). PR #21
+merged as `8012cfc`; Dependabot #16 merged as `f18f8e9` + follow-up `d37c1b8`. Final gate counts are below and in
+[status.md](status.md).
 
 | Gate (initial `aafee77` build) | Result |
 | --- | --- |
@@ -50,19 +52,19 @@ commit). Final gate counts are below and in [status.md](status.md) and the PR #2
 | Artifacts | both archives verified against `SHA256SUMS`; built twice with identical hashes (initial build only; superseded by PR #21) |
 | Not run | Docker build and run, the Compose sample profile, the Windows archive, real desktop clients, a real browser, HTTPS through a reverse proxy: owner UAT |
 
-### Post-RC fix candidate gates (`2a52fc2`)
+### Post-RC fix and dependency-update gates (`d37c1b8`, after PR #21 and Dependabot #16)
 
 | Gate | Result |
 | --- | --- |
 | Restore and build (`dotnet build thesqlodatamcp.slnx --no-restore`, warnings are errors, NuGet audit on) | 0 warnings, 0 errors |
-| Non-SQL tests (`Category!=SqlServerIntegration`) | 1,092 pass, 0 fail, 0 skip (Core 293, Integration 543, Persistence 82, Protocol 1, SqlServer 173); host tests ran with `TMPDIR=/dev/shm` because this shared VM's ext4 root disk intermittently stalls (WC-12) |
-| Real SQL Server (local SQL Server 2025 `17.0.5075.4`, tmpfs data directory, serialized `-m:1`) | 26 pass, 0 fail, 0 skip (1m53s) |
+| Non-SQL tests (`Category!=SqlServerIntegration`, serialized `-m:1`) | 1,092 pass, 0 fail, 0 skip (Core 293, Integration 543, Persistence 82, Protocol 1, SqlServer 173); host tests ran with `TMPDIR=/dev/shm` because this shared VM's ext4 root disk intermittently stalls (WC-12) |
+| Real SQL Server (local SQL Server 2025 `17.0.5075.4`, tmpfs data directory, serialized `-m:1`) | 26 pass, 0 fail, 0 skip (1m46s) |
 | Fixture-static | 3 pass |
-| `dotnet format --verify-no-changes`, Markdown links (repository and archive-shipped docs), supply chain (no vulnerable packages; xunit 2.9.3 legacy notice informational), third-party notices current | pass |
-| Adversarial QA | Post-RC QA on `fb26c1f`: FAIL (WC-01 P1, WC-02/03/04 P2, WC-05…WC-12 P3/docs); fix-candidate QA on `366e203`: PASS_WITH_MINORS (no P0/P1; QA-R1-01/02 fixed in `2a52fc2`); final delta QA on `963a6e2`: PASS_WITH_MINORS (no P0/P1; QA-R2-01…05 P3 fixed in the final commit); details in [qa-status.md](qa-status.md) |
-| Artifacts and Linux smoke | Not run on the final candidate: the initial `aafee77` archives/smoke are superseded; rebuild both archives and rerun smoke at the tagged/merged commit after owner merge |
+| `dotnet format --verify-no-changes`, Markdown links (repository and archive-shipped docs), supply chain (no vulnerable packages; xunit 2.9.3 legacy notice informational), third-party notices current | pass (notices regenerated for the dependency update; OData 8.x obsolete warnings suppressed with migration notes) |
+| Adversarial QA | Post-RC QA on `fb26c1f`: FAIL (WC-01 P1, WC-02/03/04 P2, WC-05…WC-12 P3/docs); fix-candidate QA on `366e203`: PASS_WITH_MINORS (no P0/P1; QA-R1-01/02 fixed in `2a52fc2`); final delta QA on `963a6e2`: PASS_WITH_MINORS (no P0/P1; QA-R2-01…05 P3 fixed in `e907d29`); PR #21 merged as `8012cfc`, details in [qa-status.md](qa-status.md) |
+| Artifacts and Linux smoke | Not run on the final candidate: the initial `aafee77` archives/smoke are superseded; rebuild both archives and rerun smoke at the final tagged commit after development/UAT |
 
-Archives are not built at a final tag until the owner merges PR #21; the initial `aafee77` hashes must not be published.
+Archives are not built at a final tag until the owner ends development and runs UAT (D-04); the initial `aafee77` hashes must not be published.
 
 GitHub Actions is manual-only (decision D-03) and was not run: the local gates above are the evidence.
 
@@ -96,7 +98,7 @@ The client matrix and the threat-by-threat security matrix are in [client-securi
 
 | Item | Needed from the owner |
 | --- | --- |
-| Merge and release | Review and merge PR #21 (WC-01…WC-04 fixes and docs realignment), decide Dependabot #16, then tag `v1.0.0-rc.1` at the merged commit, rebuild both archives there and record the new hashes before publishing |
+| Release | PR #21 and Dependabot #16 are merged; after further development and the end-of-development UAT (D-04), tag `v1.0.0-rc.1` at the final `main` commit, rebuild both archives there and record the new hashes before publishing |
 | Licence review | Decide with counsel whether `Microsoft.Identity.Client.NativeInterop` may be redistributed in the archives and image (see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)) |
 | Acceptance tests | Run the Milestone 4, 5 and 6 UAT checklists in [backlog.md](backlog.md) and report problems; they become fix steps |
 | Second desktop MCP client | Choose the client required by ADR 0017 item 3 |

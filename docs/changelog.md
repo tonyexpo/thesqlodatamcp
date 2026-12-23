@@ -23,8 +23,16 @@
   `2a52fc2`); final delta QA on `963a6e2` PASS_WITH_MINORS (no P0/P1; QA-R2-01…05 P3 fixed in the final commit). Gates on
   the final code: build 0 warnings/0 errors, 1,092 non-SQL pass (Core 293, Integration 543, Persistence 82, Protocol 1,
   SqlServer 173), real SQL 26/26 on local SQL Server 2025 17.0.5075.4 serialized, fixture-static 3,
-  format/links/supply-chain/notices clean. Dependabot PRs: the six major bumps
-  were closed with reasons; the minor/patch group is left for owner validation after baseline/notices updates.
+  format/links/supply-chain/notices clean. Dependabot PRs: the six major bumps were closed with reasons; the minor/patch
+  group #16 was merged after the baseline/notices update below.
+- Post-RC merge and Dependabot #16 (2026-12-23): PR #21 merged into `main` as `8012cfc`; Dependabot #16 merged as
+  `f18f8e9` with follow-up `d37c1b8` updating `ScaffoldConfigurationTests` exact-version baselines, regenerating
+  `THIRD-PARTY-NOTICES.md`, and suppressing OData 8.x `Edm.Date`/`TimeOfDay` obsolescence warnings with ODL 9 migration
+  notes (JsonSchema.Net 7.4.0, Markdig 0.45.0, AspNetCore.OData 9.7.1, EF Core 10.0.16, OpenIddict 7.10.1, MCP 1.4.2,
+  Testcontainers.MsSql 4.17.0, xunit runner 3.1.5). Gates on `d37c1b8`: build 0 warnings/0 errors; 1,092 non-SQL pass
+  (Core 293, Integration 543, Persistence 82, Protocol 1, SqlServer 173); real SQL 26/26 on local SQL Server 2025
+  17.0.5075.4; fixture-static 3; format/links/supply-chain/notices clean. No open PRs. Owner decision D-04: direct merges
+  without the PR workflow and UAT deferred until the end of development.
 - Milestone 6 / SQL-17 (2026-12-22, release candidate `1.0.0-rc.1`, frozen commit `aafee77`, merged as PR #13 `fb26c1f` on 2026-12-23): the capability
   reference (`docs/capabilities.md`), release notes, client and security matrix and the release-candidate record with the §29
   crosswalk. The archives now ship the capability reference and the release notes, and the artifact smoke checks that the shipped

@@ -73,7 +73,7 @@ and take a backup first ([backup and restore](guides/backup-restore.md)).
 
 | Point | Why it matters |
 | --- | --- |
-| Owner acceptance tests (UAT) | Real MCP and OData clients, a browser session in `/admin`, HTTPS and a reverse proxy, the Docker image and Compose sample, the Windows archive, a version-to-version upgrade and a restore on a second host remain owner checks. The full list is in `docs/backlog.md` (Milestones 4, 5 and 6) |
+| Owner acceptance tests (UAT) | Real MCP and OData clients, a browser session in `/admin`, HTTPS and a reverse proxy, the Docker image and Compose sample, the Windows archive, a version-to-version upgrade and a restore on a second host remain owner checks, deferred until the end of development (D-04). The full list is in `docs/backlog.md` (Milestones 4, 5 and 6) |
 | Licence review of third-party notices | `Microsoft.Identity.Client.NativeInterop` (pulled in by the SQL client) ships with a licence whose clause 3(e) can forbid redistribution; the owner decides with counsel whether the archives and the image may carry it. See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) |
 | Deferred findings | P2 and P3 items with reasons are listed in `docs/qa-status.md`; none blocks a required path |
 | Tag and release | The owner authorizes them. Nothing was tagged, signed or published |
