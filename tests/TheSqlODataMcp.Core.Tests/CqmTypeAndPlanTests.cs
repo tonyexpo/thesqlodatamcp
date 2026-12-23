@@ -274,6 +274,61 @@ public sealed class CqmTypeAndPlanTests
             ["$.joins[0].on.arguments[0].field", "$.joins[0].on.arguments[1].field"],
             join.Errors.Select(error => error.Path));
 
+        var groupBy = CqmBinder.Bind(
+            new CqmQuery(
+                new CqmEntitySource("sales.Payloads", "p"),
+                new CqmPage(10, 0),
+                select: [Item("n", new CqmAggregateExpression(CqmAggregate.Count))],
+                groupBy: [new CqmFieldExpression("p.XmlValue")]),
+            snapshot);
+        Assert.Equal(CqmValidationErrorCodes.TypeUnknown, Assert.Single(groupBy.Errors).Code);
+        Assert.Equal("$.groupBy[0].field", groupBy.Errors[0].Path);
+
+        var having = CqmBinder.Bind(
+            new CqmQuery(
+                new CqmEntitySource("sales.Payloads", "p"),
+                new CqmPage(10, 0),
+                select: [Item("n", new CqmAggregateExpression(CqmAggregate.Count))],
+                having: new CqmOperatorExpression(
+                    CqmOperator.Gt,
+                    [new CqmFieldExpression("p.XmlValue"), new CqmLiteralExpression(Json(1))])),
+            snapshot);
+        Assert.Equal(CqmValidationErrorCodes.TypeUnknown, Assert.Single(having.Errors).Code);
+        Assert.Equal("$.having.arguments[0].field", having.Errors[0].Path);
+
+        var orderBy = CqmBinder.Bind(
+            new CqmQuery(
+                new CqmEntitySource("sales.Payloads", "p"),
+                new CqmPage(10, 0),
+                select: [Item("id", "p.Id")],
+                orderBy: [new CqmOrderBy(new CqmFieldExpression("p.XmlValue"), CqmSortDirection.Asc)]),
+            snapshot);
+        Assert.Equal(CqmValidationErrorCodes.TypeUnknown, Assert.Single(orderBy.Errors).Code);
+        Assert.Equal("$.orderBy[0].expression.field", orderBy.Errors[0].Path);
+
+        var nestedFunction = CqmBinder.Bind(
+            new CqmQuery(
+                new CqmEntitySource("sales.Payloads", "p"),
+                new CqmPage(10, 0),
+                select: [Item("value", new CqmFunctionExpression(CqmFunction.Lower, [new CqmFieldExpression("p.XmlValue")]))]),
+            snapshot);
+        Assert.Equal(CqmValidationErrorCodes.TypeUnknown, Assert.Single(nestedFunction.Errors).Code);
+        Assert.Equal("$.select[0].expression.arguments[0].field", nestedFunction.Errors[0].Path);
+
+        var nestedAggregate = CqmBinder.Bind(
+            new CqmQuery(
+                new CqmEntitySource("sales.Payloads", "p"),
+                new CqmPage(10, 0),
+                select:
+                [
+                    Item("n", new CqmAggregateExpression(CqmAggregate.Count, new CqmFieldExpression("p.XmlValue"))),
+                    Item("total", new CqmAggregateExpression(CqmAggregate.Sum, new CqmFieldExpression("p.Id"))),
+                ],
+                groupBy: []),
+            snapshot);
+        Assert.Equal(CqmValidationErrorCodes.TypeUnknown, Assert.Single(nestedAggregate.Errors).Code);
+        Assert.Equal("$.select[0].expression.expression.field", nestedAggregate.Errors[0].Path);
+
         // A supported field of the same entity stays usable; an implicit projection selects every field and is rejected.
         var supported = CqmBinder.Bind(
             new CqmQuery(

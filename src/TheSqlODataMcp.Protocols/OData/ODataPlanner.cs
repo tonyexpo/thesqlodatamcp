@@ -378,7 +378,7 @@ internal static class ODataPlanner
             }
 
             var rawValue = equals < 0 ? string.Empty : pair[(equals + 1)..];
-            if (ValueRequiredOptions.Contains(name) && (equals < 0 || string.IsNullOrWhiteSpace(Uri.UnescapeDataString(rawValue))))
+            if (ValueRequiredOptions.Contains(name) && (equals < 0 || IsBlankQueryValue(rawValue)))
             {
                 throw new ODataRequestException(400, ODataErrorCodes.InvalidQueryOption, $"The {name} query option requires a value.", name);
             }
@@ -390,6 +390,16 @@ internal static class ODataPlanner
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// OData's parser treats a plus sign as a space in query option values, so a value made only of plus
+    /// signs, percent-encoded spaces or decoded plus signs is blank too ($select=+ must not select every field).
+    /// </summary>
+    private static bool IsBlankQueryValue(string rawValue)
+    {
+        var decoded = Uri.UnescapeDataString(rawValue).Replace('+', ' ');
+        return string.IsNullOrWhiteSpace(decoded);
     }
 
     private static void RejectOptions(string rawQuery, HashSet<string> allowed, string pathName)
