@@ -113,6 +113,22 @@ public sealed partial class OAuthFlowTests
     }
 
     [Fact]
+    public async Task ANonAsciiRedirectUriInTheAuthorizationRequestIsRefusedWithoutARedirectHeader()
+    {
+        await using var fixture = await OAuthFixture.StartAsync();
+        using var registered = await fixture.PostJsonAsync("/connect/register", """{"redirect_uris":["https://x.example/caf%C3%A9"]}""");
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        var clientId = (await GatewayTestHttp.ReadJsonAsync(registered)).GetProperty("client_id").GetString()!;
+        var pkce = Pkce.Create();
+        var url = $"/connect/authorize?client_id={clientId}&response_type=code&redirect_uri={Uri.EscapeDataString("https://x.example/café")}&state=s&code_challenge={pkce.Challenge}&code_challenge_method=S256";
+
+        using var response = await fixture.Client.GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+    }
+
+    [Fact]
     public async Task APkceVerifierThatDoesNotMatchIsRefused()
     {
         await using var fixture = await OAuthFixture.StartAsync();

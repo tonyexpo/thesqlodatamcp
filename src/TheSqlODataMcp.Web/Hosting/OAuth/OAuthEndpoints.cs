@@ -62,6 +62,13 @@ public static class OAuthEndpoints
             return Results.Problem("The authorization request is not valid.", statusCode: StatusCodes.Status400BadRequest);
         }
 
+        // A non-ASCII redirect_uri must not reach the consent CSP or a redirect Location header; reject it directly
+        // rather than emitting an error redirect to an authority Kestrel cannot write into a response header.
+        if (!string.IsNullOrEmpty(request.RedirectUri) && !System.Text.Ascii.IsValid(request.RedirectUri))
+        {
+            return Results.Problem("The authorization request is not valid.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
         if (request.HasPromptValue(PromptValues.None))
         {
             return Fail(Errors.LoginRequired, "Interactive approval is required.");
