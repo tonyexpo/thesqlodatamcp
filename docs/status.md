@@ -15,7 +15,7 @@ Current state only; history is in [changelog.md](changelog.md).
 | Authorized work | Milestone 6 (SQL-15…17) — complete |
 | `main` on GitHub | `84551e5` — PR #12 (Milestone 5) merge |
 | Previous delivery | PR #12 merged; required CI is manual-only (D-03), not run |
-| Open PRs | None for Milestone 6 yet; no Dependabot PRs to review |
+| Open PRs | [#13](https://github.com/tonyexpo/thesqlodatamcp/pull/13) (Milestone 6, awaiting your merge); no Dependabot PRs to review |
 
 ## Gates (last verified)
 
