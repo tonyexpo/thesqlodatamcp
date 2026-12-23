@@ -23,8 +23,8 @@ foreign keys whose target is not exposed (shown as warnings in readiness and the
 ## Step 2 — write the overlay
 
 Use one Markdown file: YAML front matter between `---` lines, then free Markdown. The complete example is
-[`deploy/sample/catalog-overlay.md`](../../deploy/sample/catalog-overlay.md); the schema is
-`src/TheSqlODataMcp.Core/Catalog/Schemas/semantic-overlay.v1.schema.json`.
+`sample/catalog-overlay.md` in the archive (or `deploy/sample/catalog-overlay.md` in the source repository); the schema is
+`src/TheSqlODataMcp.Core/Catalog/Schemas/semantic-overlay.v1.schema.json` in the source repository.
 
 ```markdown
 ---
@@ -72,7 +72,7 @@ Keep hidden object names out of `publicGuide`: the gateway cannot know they are 
 
 | How | When |
 | --- | --- |
-| `Catalog:BootstrapMarkdownPath` (+ `Catalog:BootstrapYamlPath` if YAML is a separate file) | At start. `Catalog:BootstrapMode`: `ImportIfChanged` (default: import when there is no active revision or the technical or semantic catalog changed), `ImportIfEmpty` (only when none was ever activated), `AlwaysImport`, `Disabled` (never import at start; keep serving the active revision). See [ADR 0014](../decisions/0014-catalog-activation-and-bootstrap-modes.md). |
+| `Catalog:BootstrapMarkdownPath` (+ `Catalog:BootstrapYamlPath` if YAML is a separate file) | At start. `Catalog:BootstrapMode`: `ImportIfChanged` (default: import when there is no active revision or the technical or semantic catalog changed), `ImportIfEmpty` (only when none was ever activated), `AlwaysImport`, `Disabled` (never import at start; keep serving the active revision). See ADR 0014 (`docs/decisions/0014-catalog-activation-and-bootstrap-modes.md`). |
 | `/admin` → *Catalog* → upload overlay | At run time: *Validate only* reports what would happen and stores nothing; *Validate and activate* stores a new revision and activates it. An uploaded overlay takes precedence over the bootstrap files at restart and on refresh (there is no action to clear it: activate an earlier revision to go back). |
 | `/admin` → *Catalog* → *Refresh technical catalog* | Re-introspect the database after a schema change; the new revision is validated before it replaces the active one. |
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace TheSqlODataMcp.Web.Hosting.OAuth;
@@ -25,7 +26,13 @@ public static class GatewayOAuth
     public static string Canonical(Uri publicBaseUrl)
     {
         ArgumentNullException.ThrowIfNull(publicBaseUrl);
-        return publicBaseUrl.GetLeftPart(UriPartial.Authority);
+        // Use the IDN (punycode) host so issuer, resource and challenge-header values are ASCII; the configuration
+        // validator refuses a non-ASCII PublicBaseUrl too, and this keeps header values safe if built directly.
+        var host = publicBaseUrl.HostNameType == UriHostNameType.IPv6
+            ? "[" + publicBaseUrl.IdnHost + "]"
+            : publicBaseUrl.IdnHost;
+        return publicBaseUrl.Scheme + "://" + host
+            + (publicBaseUrl.IsDefaultPort ? string.Empty : ":" + publicBaseUrl.Port.ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>

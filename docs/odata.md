@@ -1,7 +1,7 @@
 # OData v1 capability matrix
 
 The gateway is a **read-only** data service; it does not claim complete OData. This page is the published capability
-matrix for the v1 profile ([ADR 0026](decisions/0026-odata-read-only-profile.md)). Anything marked *no* answers an explicit
+matrix for the v1 profile (ADR 0026, `docs/decisions/0026-odata-read-only-profile.md`). Anything marked *no* answers an explicit
 error (501 with a stable `code`, or 405 for writes), never a partial or silently different result.
 
 > Links to decisions, the backlog, status and QA pages resolve in the source repository, not in a release archive.
@@ -33,11 +33,14 @@ Enable it with `Features:OData=true`; every route requires an OAuth access token
 | `$filter` | yes | see below |
 | `$orderby` | yes | any supported expression; the key is appended as tie-breaker |
 | `$top`, `$skip` | yes | bounded by `Query:MaxRows` (offset + limit) |
-| `$count=true` | yes | `@odata.count`, a separate controlled count query |
+| `$count=true` | yes | `@odata.count`, a separate controlled count query; `$count=false` is also valid |
 | `$format=json` | data requests only | other formats 406; on the service document and `$metadata` it is 400 `odata.invalidQueryOption`; `odata.metadata=full` is accepted by `$format` but refused (406) in `Accept` |
 | `$skiptoken` | no | links use `$skip`; 501 |
 | `$search`, `$apply`, `$compute`, `$levels`, `$id`, `$deltatoken`, `$entity` | no | v3 candidates; 501 |
 | Parameter aliases `@p` | no | 501 `odata.unsupportedFilter` (v2 candidate) |
+
+A supported option with an empty, missing or blank value (`$filter=`, `$filter`, `$filter=%20`, `$select=`, `$orderby=`,
+bare `$count`, `$top=`, `$skip=`) answers `400 odata.invalidQueryOption` with the option name; it is never ignored.
 
 ## `$filter`
 
@@ -68,7 +71,7 @@ See the mapping table in the ADR. A zone-less SQL timestamp (`datetime`, `dateti
 
 | Limit | Default | Setting |
 | --- | --- | --- |
-| Server page size | 1,000 rows | `OData:PageSize` |
+| Server page size | 1,000 rows | `OData:PageSize` (at most `min(Query:MaxPageSize, Query:MaxRows) - 1`) |
 | Rows reachable by paging (offset + limit) | 10,000 | `Query:MaxRows` |
 | Request target | 8,192 bytes | fixed |
 | Result bytes per request | 10 MiB | `Query:MaxResultBytes` |

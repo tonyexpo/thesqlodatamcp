@@ -24,7 +24,7 @@ AI assistants (MCP), to OData clients and to plain HTTP clients (a versioned JSO
 The gateway does not itself enforce read-only at the database. The shipped design relies on the operator giving it a
 login without write rights; the least-privilege proof runs against a login that cannot write
 (`CrossAdapterEquivalenceSqlServerIntegrationTests`). See [security.md](security.md) and
-[ADR 0028](decisions/0028-hardening-recovery-and-supply-chain.md).
+ADR 0028 (`docs/decisions/0028-hardening-recovery-and-supply-chain.md`).
 
 All three adapters are off by default. The shipped `appsettings.json` sets `Features:Mcp`, `Features:OData`,
 `Features:JsonApi` and `Features:HttpQueryMethod` to `false`; the operator enables what is needed. A disabled adapter is
@@ -36,13 +36,13 @@ Every adapter translates its request into one typed **Canonical Query Model (CQM
 it against the catalog, type-checks, normalizes, plans and compiles it, and the SQL Server provider executes the single
 `SELECT`. Protocol syntax never reaches the provider. The contract is the strict JSON Schema
 `src/TheSqlODataMcp.Core/Cqm/Schemas/cqm.v1.schema.json`, described in [cqm.md](cqm.md) and
-[ADR 0016](decisions/0016-cqm-v1-contract.md).
+ADR 0016 (`docs/decisions/0016-cqm-v1-contract.md`).
 
 | Adapter | Enabled by | Endpoint | How a request becomes CQM |
 | --- | --- | --- | --- |
-| JSON API | `Features:JsonApi` (`QUERY` also needs `Features:HttpQueryMethod`) | `/api/v1/...` | The request body is a CQM document, used as is after strict parsing ([ADR 0022](decisions/0022-json-http-api.md)) |
-| MCP | `Features:Mcp` | `/mcp` (Streamable HTTP) | The arguments of `query_data`, `aggregate_data` and `validate_query` are a CQM document ([ADR 0027](decisions/0027-mcp-streamable-http-surface.md)) |
-| OData 4.01 (read-only profile) | `Features:OData` | `/odata` | The URL (`$filter`, `$select`, `$orderby`, `$top`, `$skip`, `$count`) is rebuilt into CQM and re-validated; nothing is passed through ([ADR 0026](decisions/0026-odata-read-only-profile.md)) |
+| JSON API | `Features:JsonApi` (`QUERY` also needs `Features:HttpQueryMethod`) | `/api/v1/...` | The request body is a CQM document, used as is after strict parsing (ADR 0022, `docs/decisions/0022-json-http-api.md`) |
+| MCP | `Features:Mcp` | `/mcp` (Streamable HTTP) | The arguments of `query_data`, `aggregate_data` and `validate_query` are a CQM document (ADR 0027, `docs/decisions/0027-mcp-streamable-http-surface.md`) |
+| OData 4.01 (read-only profile) | `Features:OData` | `/odata` | The URL (`$filter`, `$select`, `$orderby`, `$top`, `$skip`, `$count`) is rebuilt into CQM and re-validated; nothing is passed through (ADR 0026, `docs/decisions/0026-odata-read-only-profile.md`) |
 
 Because the three adapters share one engine, a query returns the same rows through every adapter that can express it (OData has no joins, grouping or aggregates).
 `CrossAdapterEquivalenceSqlServerIntegrationTests` runs a shared corpus through JSON `POST`, JSON `QUERY`, MCP and OData
@@ -142,11 +142,12 @@ name is a protocol error. While no catalog is active, tools answer `gateway.notR
 With `Features:OData=true` the gateway serves a deliberately small, read-only OData 4.01 profile at `/odata`: service
 document, `$metadata` (CSDL XML), entity sets for tables (and for views that carry an overlay key), collection reads with
 server-driven paging, entity by key and `/$count`, with `$select`, `$filter`, `$orderby`, `$top`, `$skip` and
-`$count=true`. Anything outside the profile answers an explicit `501` with a stable code, and every write method answers
-`405` with `Allow: GET`; nothing is silently approximated. The authoritative matrix, including the supported `$filter`
-functions and defaults, is [odata.md](odata.md); the decision is
-[ADR 0026](decisions/0026-odata-read-only-profile.md). The Microsoft OData library reader is exercised automatically
-(`ODataTests`); Power BI and Excel are owner UAT items.
+`$count=true`/`$count=false`. An option with an empty, missing or blank value (`$filter=`, `$select=%20`, bare `$count`)
+answers `400 odata.invalidQueryOption`; it is never silently ignored. Anything outside the profile answers an explicit
+`501` with a stable code, and every write method answers `405` with `Allow: GET`; nothing is silently approximated. The
+authoritative matrix, including the supported `$filter` functions and defaults, is [odata.md](odata.md); the decision is
+ADR 0026 (`docs/decisions/0026-odata-read-only-profile.md`). The Microsoft OData library reader is exercised
+automatically (`ODataTests`); Power BI and Excel are owner UAT items.
 
 ## Query capabilities
 
@@ -162,7 +163,7 @@ with their wire names.
 | Ordering | `orderBy` with `asc` or `desc`, by field, expression or output alias |
 | Paging | Offset paging only (`page.limit`, `page.offset`); `nextOffset` in the result; optional `includeTotalCount` runs a separate count query |
 | `DISTINCT` | `distinct: true` on the projection; its `orderBy` may use only selected expressions or aliases (`cqm.distinctOrderNotSelected` otherwise) |
-| Scalar types | `boolean`, `int16`, `int32`, `int64`, `decimal`, `double`, `string`, `guid`, `date`, `time`, `datetime`, `datetimeOffset`, `binary`, `json`; `unknown` columns are not usable |
+| Scalar types | `boolean`, `int16`, `int32`, `int64`, `decimal`, `double`, `string`, `guid`, `date`, `time`, `datetime`, `datetimeOffset`, `binary`, `json`; `unknown` columns (`xml`, `sql_variant`, `hierarchyid`, spatial, unmapped) are not usable: any reference fails with `422 cqm.typeUnknown` before execution |
 | Temporal literals | Exact, culture-independent grammar; no offset on `datetime`, mandatory offset on `datetimeOffset` ([cqm.md](cqm.md)) |
 
 ### Limits and defaults
@@ -176,20 +177,20 @@ values come from `GatewayConfiguration.cs` and the shipped `appsettings.json`; t
 | JSON nesting depth | 64 | fixed | |
 | JSON tokens | 200,000 | fixed | |
 | `select` items | 1,000 | fixed | |
-| `joins` | 8 | `Query:MaxJoins` | |
-| `groupBy` expressions | 12 | `Query:MaxGroupByFields` | |
+| `joins` | 8 | `Query:MaxJoins` | Valid range 0–8 (published schema maximum) |
+| `groupBy` expressions | 12 | `Query:MaxGroupByFields` | Valid range 0–12 (published schema maximum) |
 | `orderBy` keys | 12 | fixed | |
-| Aggregates (select, having, orderBy) | 20 | `Query:MaxAggregates` | |
+| Aggregates (select, having, orderBy) | 20 | `Query:MaxAggregates` | Valid range 0–256 |
 | Arguments per operator or function | 100 | fixed | |
-| Expression nesting | 20 | `Query:MaxExpressionDepth` | |
-| `page.limit` | 1 to 5,000 | `Query:MaxPageSize` | |
+| Expression nesting | 20 | `Query:MaxExpressionDepth` | Valid range 1–31; the fixed 64-level JSON boundary caps it |
+| `page.limit` | 1 to 5,000 | `Query:MaxPageSize` | Valid range 1–5,000 (published schema maximum) |
 | Rows reachable by paging (offset + limit) | 10,000 | `Query:MaxRows` | Above it: `cqm.limitExceeded` (`422`) |
 | Result size per request | 10 MiB (10,485,760 bytes) | `Query:MaxResultBytes` | Every column counts; a result cut short sets `page.truncated`; a single row above the budget is `execution.resultTooLarge` |
 | Query deadline | 60 s | `Query:TimeoutSeconds` | `504 execution.timeout`; the SQL command timeout of the catalog discovery is `DataSource:CommandTimeoutSeconds` (30 s) |
 | Concurrent queries | 8 | `Query:MaxConcurrentQueries` | Valid range 1 to 100 |
 | Queued queries | 64 | `Query:MaxQueuedQueries` | Valid range 0 to 1,000; more are refused at once as `execution.busy`; wait for a permit is capped at 10 s (not configurable in v1) |
 | Buffered result memory | permits x `MaxResultBytes` up to 1 GiB | startup check | Startup fails above it |
-| OData page size | 1,000 | `OData:PageSize` | |
+| OData page size | 1,000 | `OData:PageSize` | At most `min(Query:MaxPageSize, Query:MaxRows) - 1`; startup rejects larger values |
 | MCP `search_catalog` results | 50 | fixed | |
 | Access token lifetime | 60 minutes | `OAuth:AccessTokenLifetimeMinutes` | Refresh token 30 days (`OAuth:RefreshTokenLifetimeDays`) |
 
@@ -200,8 +201,8 @@ own page size.
 
 **What `page` does not bound.** `page` limits returned rows, not source cost. Scans, joins, aggregates and total counts
 still consume SQL Server resources; the query deadline and the operator's database-side budgets remain the controls
-([cqm.md](cqm.md), [ADR 0019](decisions/0019-cqm-binding-snapshot-and-limits.md),
-[ADR 0020](decisions/0020-cqm-execution-engine.md)). Input-limit behaviour is tested by `CqmInputBoundaryTests`, with
+([cqm.md](cqm.md), ADR 0019 (`docs/decisions/0019-cqm-binding-snapshot-and-limits.md`),
+ADR 0020 (`docs/decisions/0020-cqm-execution-engine.md`)). Input-limit behaviour is tested by `CqmInputBoundaryTests`, with
 child-process resource oracles in `ResourceIsolationTests`.
 
 ## Explicitly unsupported in v1
@@ -209,28 +210,28 @@ child-process resource oracles in `ResourceIsolationTests`.
 | Area | State in v1 | Where documented |
 | --- | --- | --- |
 | Writes | None. No insert, update, delete, DDL or stored-procedure path in any adapter; OData write methods answer `405` | [security.md](security.md), [odata.md](odata.md) |
-| Raw SQL | Callers cannot send SQL or SQL fragments; identifiers come only from the catalog | [ADR 0016](decisions/0016-cqm-v1-contract.md) |
+| Raw SQL | Callers cannot send SQL or SQL fragments; identifiers come only from the catalog | ADR 0016 (`docs/decisions/0016-cqm-v1-contract.md`) |
 | OData navigation and `$expand` | Not supported (`501`); relationships are available through CQM joins on MCP and JSON | [odata.md](odata.md) |
 | OData `$batch`, `$ref`, property and `$value` access, `$search`, `$apply`, `$compute`, `$levels`, `$id`, `$deltatoken`, `$entity`, `$skiptoken`, parameter aliases | Not supported (`501`) | [odata.md](odata.md) |
 | OData actions, functions, singletons, enums, spatial types | The model declares none, so a route naming one is `404 odata.notFound` (and `has` is always `400`); a request for the path `/odata/$entity` is also `404` | [odata.md](odata.md) |
 | OData entity sets without a usable key | An entity is an OData set only if it has a primary key (or an overlay `odata.key`) whose fields are all non-nullable and not of type unknown, json, binary or double. Keyless tables and views, and entities with a nullable or unsupported key, are skipped; they stay queryable over MCP and JSON | [odata.md](odata.md) |
 | Other join types, keyset paging | Only `inner` and `left` joins and offset paging | `CqmCapabilities` |
-| MCP resources, prompts and sessions | Tools only; stateless | [ADR 0027](decisions/0027-mcp-streamable-http-surface.md) |
+| MCP resources, prompts and sessions | Tools only; stateless | ADR 0027 (`docs/decisions/0027-mcp-streamable-http-surface.md`) |
 | Multi-instance or replicated deployment | Single instance on a local file system; a second instance on the same control store is refused | [security.md](security.md), [guides/operations.md](guides/operations.md) |
 | External identity providers | Standalone OAuth only; no OIDC, Entra ID or managed identity | [guides/oauth-setup.md](guides/oauth-setup.md) |
-| Control store other than SQLite | Not supported | [architecture.md](architecture.md) |
-| Sources other than SQL Server | Not supported; SQL Server 2019, 2022 and 2025 are the supported versions, and only 2025 is version-tested | [ADR 0017](decisions/0017-v1-support-matrix.md) |
-| Implicit exposure of `dbo` | None: `DataSource:IncludedSchemas` must name at least one schema | [ADR 0017](decisions/0017-v1-support-matrix.md) |
+| Control store other than SQLite | Not supported | `docs/architecture.md` |
+| Sources other than SQL Server | Not supported; SQL Server 2019, 2022 and 2025 are the supported versions, and only 2025 is version-tested | ADR 0017 (`docs/decisions/0017-v1-support-matrix.md`) |
+| Implicit exposure of `dbo` | None: `DataSource:IncludedSchemas` must name at least one schema | ADR 0017 (`docs/decisions/0017-v1-support-matrix.md`) |
 | Rate limits behind a proxy | Rate limits use the connection address; trusted proxies must be configured | [security.md](security.md) |
 
-Planned for later releases, and not part of v1 (see the Post-v1 section of [backlog.md](backlog.md)): OData navigation,
+Planned for later releases, and not part of v1 (see the Post-v1 section of `docs/backlog.md`): OData navigation,
 an explain facility, external OIDC, a SQL Server control store and multi-replica foundations (v2); OData analytics, Entra
 ID, managed identity and keyset paging (v3); further database providers and read-only GraphQL preview (v4 and later).
 
 ## What is verified, and what is not
 
 Evidence is automated where a test would fail if the behaviour broke, and owner UAT where only a person with real devices,
-clients or hosts can judge. The current gate counts and the pending UAT list are in [status.md](status.md); the
+clients or hosts can judge. The current gate counts and the pending UAT list are in `docs/status.md`; the
 [guides](guides/README.md) state per page what was verified.
 
 | Claim | Evidence | Not proven by it |
@@ -241,4 +242,4 @@ clients or hosts can judge. The current gate counts and the pending UAT list are
 | Source login needs no write rights | `CrossAdapterEquivalenceSqlServerIntegrationTests` (least-privilege proof) | A production login; the operator provisions it |
 | Input limits apply before parsing | `CqmInputBoundaryTests`, `JsonApiTests.OversizedBodiesAreRejectedBeforeParsing`, `McpTests.AnOversizedRequestIsRefusedBeforeParsing` | The MCP and JSON read-time body cap on real Kestrel is proven by the artifact smoke, not by a unit test (open finding S16-BODY) |
 | Catalog text never becomes tool descriptions or instructions | `McpTests.InitializeListsTheSevenToolsWithStrictSchemasAndStaticText`, `McpTests.TheReportingGuideIsReturnedAsInertData` | Model behaviour once it reads a result |
-| Real MCP client and real OData client (Power BI, Excel) | Owner UAT, listed in [status.md](status.md) | Not yet evidenced automatically |
+| Real MCP client and real OData client (Power BI, Excel) | Owner UAT, listed in `docs/status.md` | Not yet evidenced automatically |

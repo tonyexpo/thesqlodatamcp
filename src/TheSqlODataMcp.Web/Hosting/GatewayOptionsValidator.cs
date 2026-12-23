@@ -333,9 +333,12 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
             errors.Add("Query:DefaultPageSize must be positive.");
         }
 
-        if (query.MaxPageSize < 1 || query.MaxPageSize > 100_000)
+        // The published CQM schema fixes joins (8), groupBy (12), page.limit (5000), select (1000), orderBy (12)
+        // and arguments (100); a host setting above those caps would advertise and accept limits that the JSON
+        // boundary or the schema rejects, so the configuration is refused at startup instead.
+        if (query.MaxPageSize < 1 || query.MaxPageSize > 5_000)
         {
-            errors.Add("Query:MaxPageSize must be between 1 and 100000.");
+            errors.Add("Query:MaxPageSize must be between 1 and 5000 (the published CQM page.limit maximum).");
         }
         else if (query.DefaultPageSize > query.MaxPageSize)
         {
@@ -352,14 +355,14 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
             errors.Add("Query:MaxResultBytes must be between 1024 and 1073741824.");
         }
 
-        if (query.MaxJoins is < 0 or > 32)
+        if (query.MaxJoins is < 0 or > 8)
         {
-            errors.Add("Query:MaxJoins must be between 0 and 32.");
+            errors.Add("Query:MaxJoins must be between 0 and 8 (the published CQM joins maximum).");
         }
 
-        if (query.MaxGroupByFields is < 0 or > 64)
+        if (query.MaxGroupByFields is < 0 or > 12)
         {
-            errors.Add("Query:MaxGroupByFields must be between 0 and 64.");
+            errors.Add("Query:MaxGroupByFields must be between 0 and 12 (the published CQM groupBy maximum).");
         }
 
         if (query.MaxAggregates is < 0 or > 256)
@@ -367,9 +370,13 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
             errors.Add("Query:MaxAggregates must be between 0 and 256.");
         }
 
-        if (query.MaxExpressionDepth is < 1 or > 64)
+        // The fixed request-boundary guard caps JSON nesting at 64. The worst placement is a select expression:
+        // document, select array, select item and expression root take 4 levels and each nested operator adds
+        // two (arguments array + child expression), so 30 nested operators plus the leaf is the deepest expression
+        // a compliant document can carry (binder depth 31). Higher settings would never be reachable.
+        if (query.MaxExpressionDepth is < 1 or > 31)
         {
-            errors.Add("Query:MaxExpressionDepth must be between 1 and 64.");
+            errors.Add("Query:MaxExpressionDepth must be between 1 and 31 (the fixed 64-level JSON request depth allows at most 31 expression levels).");
         }
 
         // 100 is the default SqlClient pool ceiling: more permits than pooled connections would only queue inside the driver.
@@ -547,6 +554,12 @@ public sealed class GatewayOptionsValidator(string contentRoot) : IValidateOptio
 
     private static void ValidatePublicUrl(string value, string key, bool allowInsecureHttp, List<string> errors)
     {
+        if (!System.Text.Ascii.IsValid(value))
+        {
+            errors.Add($"{key} must contain only ASCII characters; use the punycode form for an internationalized host name.");
+            return;
+        }
+
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
             || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
             || !string.IsNullOrEmpty(uri.UserInfo)

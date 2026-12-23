@@ -15,15 +15,15 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:9px;bord
 td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{margin-top:22px;color:var(--muted);font-size:12px}
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}}@media(max-width:520px){.grid{grid-template-columns:1fr}.card,section{padding:15px}th,td{padding:7px 5px}}
 </style></head><body><main>
-<header><div class="topline"><div><div class="eyebrow">Read-only data gateway · updated 2026-12-22</div><h1>thesqlodatamcp</h1>
-<p class="muted">CQM / SQL Server engine, host, JSON API, OAuth, backoffice, OData and MCP · Milestone 6</p></div><span class="badge">SQL-17 RC · UAT PENDING</span></div>
+<header><div class="topline"><div><div class="eyebrow">Read-only data gateway · updated 2026-12-23</div><h1>thesqlodatamcp</h1>
+<p class="muted">CQM / SQL Server engine, host, JSON API, OAuth, backoffice, OData and MCP · Milestone 6 merged · post-RC QA fixes</p></div><span class="badge">RC PR #21 · UAT PENDING</span></div>
 <p><a href="status.md">status.md</a> · <a href="backlog.md">Backlog</a> · <a href="AI_DATA_GATEWAY_HANDOFF.md">Handoff</a> · <a href="architecture.md">Architecture</a> · <a href="decisions.md">Decisions</a> · <a href="qa-status.md">QA status</a> · <a href="changelog.md">Changelog</a></p></header>
 
 <div class="grid">
-<div class="card"><h2>Last work</h2><div class="metric warn">SQL-17</div><span class="muted">Release candidate <code>1.0.0-rc.1</code> on <code>claude/inspiring-cannon-x2874p</code>, frozen commit <code>aafee77</code></span></div>
-<div class="card"><h2>Tests</h2><div class="metric ok">1,055</div><span class="muted">Non-SQL tests; real SQL 25/25 (local SQL Server 2025); Linux artifact smoke passes (115 checks)</span></div>
-<div class="card"><h2>Verification</h2><div class="metric ok">LOCAL GATES</div><span class="muted">GitHub Actions manual only (D-03)</span></div>
-<div class="card"><h2>Findings</h2><div class="metric ok">No P0/P1</div><span class="muted">SQL-17 QA PASS_WITH_MINORS (two rounds, no P0/P1; an audience-enforcement test gap fixed); P2/P3 fixed or deferred</span></div>
+<div class="card"><h2>Last work</h2><div class="metric warn">PR #21</div><span class="muted">Post-RC QA fixes: WC-01 P1 and WC-02/03/04 P2 fixed in <code>366e203</code>/<code>b85284f</code> and QA-R1 follow-up <code>2a52fc2</code>; docs realignment (WC-05); base PR #13 merged at <code>fb26c1f</code></span></div>
+<div class="card"><h2>Tests</h2><div class="metric ok">1,092</div><span class="muted">Non-SQL pass (Core 293, Integration 543, Persistence 82, Protocol 1, SqlServer 173); real SQL 26/26 on local SQL Server 2025; fixture-static 3; final artifact rebuild/smoke pending owner merge/tag</span></div>
+<div class="card"><h2>Verification</h2><div class="metric ok">LOCAL GATES</div><span class="muted">Build 0 warnings, format, links, supply chain, notices pass; GitHub Actions manual only (D-03)</span></div>
+<div class="card"><h2>Findings</h2><div class="metric ok">No P0/P1</div><span class="muted">Fix candidate QA and final delta QA PASS_WITH_MINORS (no P0/P1; QA-R1/R2 P3s fixed); WC-01…WC-05 fixed; WC-06…WC-12 deferred post-v1</span></div>
 </div>
 
 <div class="split">
@@ -33,17 +33,20 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 <tr><td>3</td><td>SQL-07–08 host, JSON API</td><td class="ok">DONE (PR #10)</td></tr>
 <tr><td>4</td><td>SQL-09–11 OAuth, backoffice</td><td class="warn">DONE — UAT pending (merged, PR #11)</td></tr>
 <tr><td>5</td><td>SQL-12–14 OData, MCP, equivalence</td><td class="warn">DONE — UAT pending (merged, PR #12)</td></tr>
-<tr><td>6</td><td>SQL-15–17 hardening, packaging, release</td><td class="warn">SQL-15, SQL-16, SQL-17 DONE — UAT pending</td></tr>
+<tr><td>6</td><td>SQL-15–17 hardening, packaging, release</td><td class="warn">PR #13 merged (<code>fb26c1f</code>); post-RC QA fixes in PR #21; UAT pending</td></tr>
+<tr><td>Post-RC QA</td><td>WC-01…WC-05 fixed in PR #21 (<code>366e203</code>, <code>c20f81f</code>, <code>b85284f</code>, <code>2a52fc2</code>); QA-R2 P3s fixed; WC-06…WC-12 deferred</td><td class="warn">QA/delta PASS_WITH_MINORS; awaiting owner merge</td></tr>
 </tbody></table></div></section>
 <section><h2>Your queue</h2><table><tbody>
-<tr><td>Milestone 6</td><td>SQL-15…17 DONE — QA PASS_WITH_MINORS. Merging the delivery accepts ADRs 0028 and 0029. The release candidate record is <a href="release-candidate.md">release-candidate.md</a>; tag and release stay your decision.</td></tr>
-<tr><td>Decisions</td><td>Tag and release <code>v1.0.0-rc.1</code>; licence review of Microsoft.Identity.Client.NativeInterop; choose the second desktop MCP client (blocks SQL-13 acceptance only).</td></tr>
+<tr><td>PR #21</td><td>Review and merge the post-RC QA fixes and docs realignment; the release candidate record is <a href="release-candidate.md">release-candidate.md</a>. The initial <code>aafee77</code> archive hashes are superseded.</td></tr>
+<tr><td>Dependabot</td><td>Major PRs #14, #15, #17, #18, #19, #20 closed with reasons; PR #16 (minor/patch group) remains for owner validation after updating exact-version tests and third-party notices.</td></tr>
+<tr><td>Decisions</td><td>Merge PR #21, then tag <code>v1.0.0-rc.1</code> at the final merged commit and rebuild both archives there; licence review of Microsoft.Identity.Client.NativeInterop; choose the second desktop MCP client (blocks SQL-13 acceptance only).</td></tr>
 <tr><td>UAT</td><td>Milestone 6: build and run the Docker image and Compose sample profile, run the Windows archive, a version-to-version upgrade, restore on a real second host, read-only and full-volume rehearsal, second-instance refusal, a Debug-level log review, the supply-chain script, legal review of the third-party notices. Milestones 4 and 5: see the backlog.</td></tr>
 </tbody></table></section>
 </div>
 
 <section><h2>Open findings</h2><div class="scroll" tabindex="0" role="region" aria-label="Open findings"><table><thead><tr><th>ID</th><th>Severity</th><th>Target</th><th>Summary</th></tr></thead><tbody>
 <tr><td>S16-BODY</td><td>P2</td><td>post-v1 / UAT</td><td>Read-time body cap not provable on TestServer; proven on real Kestrel by the artifact smoke; a real-Kestrel test is open</td></tr>
+<tr><td>WC-06…WC-12</td><td>P3</td><td>post-v1</td><td>Post-RC deferrals: OData unsupported-form status, parse error totals, MCP 413 cache header, corrupt-key readiness reason, RFC 8707 narrowing, flaky smoke check, contended host-test timeouts</td></tr>
 <tr><td>S17-*</td><td>P3</td><td>post-v1</td><td>Archive file modes, a registration store fault answers 400, shipped docs not tied to code by a test, startup message cosmetics</td></tr>
 <tr><td>S15-*, S16-*</td><td>P3</td><td>post-v1</td><td>Operational P3s, test-strength gaps, configuration edge cases, floating SDK image tag, notices gate and legal review</td></tr>
 <tr><td>M4/M5 remainders</td><td>P2/P3</td><td>post-v1</td><td>Re-deferred with reasons in the backlog; reopen on evidence</td></tr>

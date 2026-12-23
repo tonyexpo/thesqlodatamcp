@@ -107,7 +107,7 @@ Protocol syntax never reaches the provider directly. Every request becomes a ver
   Adapter wiring remains a Milestone 3/4 gate; the Core boundary itself is tested.
 - Foreign keys are relationship hints. Explicit valid join conditions take priority.
 - The technical catalog is provider-neutral, preserves physical identifier casing and provider type details, supports keyless views, and has deterministic canonical JSON and a structural SHA-256 hash.
-- SQL Server catalog types are normalized and validated in the provider boundary before entering Core. Supported scalar families preserve meaningful provider details; unsupported or user-defined names remain explicit `unknown` values without inferred metadata.
+- SQL Server catalog types are normalized and validated in the provider boundary before entering Core. Supported scalar families preserve meaningful provider details; unsupported or user-defined names remain explicit `unknown` values without inferred metadata. CQM binding and type checking reject any reference to an `unknown`-typed field with `cqm.typeUnknown` before planning or execution, so no adapter can read an unbounded value.
 
 ### Persistence
 

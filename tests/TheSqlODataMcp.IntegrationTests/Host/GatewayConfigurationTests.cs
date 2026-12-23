@@ -122,6 +122,77 @@ public sealed class GatewayConfigurationTests
         Assert.Contains(enabled.Failures ?? [], static failure => failure.Contains("OData:PageSize", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("MaxPageSize", 5_001, "Query:MaxPageSize")]
+    [InlineData("MaxJoins", 9, "Query:MaxJoins")]
+    [InlineData("MaxGroupByFields", 13, "Query:MaxGroupByFields")]
+    [InlineData("MaxExpressionDepth", 32, "Query:MaxExpressionDepth")]
+    public void QueryLimitsAboveThePublishedBoundsFailValidation(string property, int value, string expected)
+    {
+        var query = new QuerySection();
+        typeof(QuerySection).GetProperty(property)!.SetValue(query, value);
+        var options = new GatewayOptions
+        {
+            DataSource = new DataSourceSection
+            {
+                ConnectionString = "Server=unused;Database=unused;User Id=user;Password=secret",
+                IncludedSchemas = ["dbo"],
+            },
+            ControlStore = new ControlStoreSection { ConnectionString = "Data Source=unused.db" },
+            Query = query,
+        };
+
+        var result = new GatewayOptionsValidator(AppContext.BaseDirectory).Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(result.Failures ?? [], failure => failure.Contains(expected, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void QueryLimitsAtThePublishedBoundsAreValid()
+    {
+        var options = new GatewayOptions
+        {
+            DataSource = new DataSourceSection
+            {
+                ConnectionString = "Server=unused;Database=unused;User Id=user;Password=secret",
+                IncludedSchemas = ["dbo"],
+            },
+            ControlStore = new ControlStoreSection { ConnectionString = "Data Source=unused.db" },
+            Query = new QuerySection { MaxPageSize = 5_000, MaxJoins = 8, MaxGroupByFields = 12, MaxExpressionDepth = 31 },
+            Features = new FeaturesSection { OData = true },
+            OData = new ODataSection { PageSize = 4_999 },
+        };
+
+        var result = new GatewayOptionsValidator(AppContext.BaseDirectory).Validate(name: null, options);
+
+        Assert.False(result.Failed, string.Join("; ", result.Failures ?? []));
+    }
+
+    [Fact]
+    public void InternationalizedPublicBaseUrlIsRefusedAndItsAsciiPunycodeFormIsAccepted()
+    {
+        static GatewayOptions OptionsWith(string publicBaseUrl) => new()
+        {
+            DataSource = new DataSourceSection
+            {
+                ConnectionString = "Server=unused;Database=unused;User Id=user;Password=secret",
+                IncludedSchemas = ["dbo"],
+            },
+            ControlStore = new ControlStoreSection { ConnectionString = "Data Source=unused.db" },
+            Hosting = new HostingSection { PublicBaseUrl = publicBaseUrl },
+        };
+
+        var validator = new GatewayOptionsValidator(AppContext.BaseDirectory);
+
+        var unicode = validator.Validate(name: null, OptionsWith("https://exämple.com"));
+        Assert.True(unicode.Failed);
+        Assert.Contains(unicode.Failures ?? [], failure => failure.Contains("Hosting:PublicBaseUrl", StringComparison.Ordinal) && failure.Contains("ASCII", StringComparison.Ordinal));
+
+        var punycode = validator.Validate(name: null, OptionsWith("https://xn--exmple-cua.com"));
+        Assert.False(punycode.Failed, string.Join("; ", punycode.Failures ?? []));
+    }
+
     [Fact]
     public async Task UnknownConfigurationKeyFailsStartup()
     {

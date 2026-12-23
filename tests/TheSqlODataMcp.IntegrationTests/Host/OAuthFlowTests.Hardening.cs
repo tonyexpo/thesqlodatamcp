@@ -50,6 +50,37 @@ public sealed partial class OAuthFlowTests
     }
 
     [Fact]
+    public void ConsentCspAlwaysUsesAnAsciiAuthority()
+    {
+        foreach (var (redirect, expected) in new[]
+        {
+            ("https://exämple.com/cb", "https://xn--exmple-cua.com"),
+            ("https://xn--exmple-cua.com/cb", "https://xn--exmple-cua.com"),
+            ("http://[::1]:9000/cb", "http://[::1]:9000"),
+        })
+        {
+            var policy = TheSqlODataMcp.Web.Hosting.Pages.HtmlPage.ContentSecurityPolicyForRedirect(redirect);
+
+            Assert.Contains("form-action 'self' " + expected, policy, StringComparison.Ordinal);
+            Assert.All(policy, static character => Assert.True(character <= 0x7f, $"non-ASCII character U+{(int)character:X4}"));
+        }
+
+        Assert.Equal(
+            TheSqlODataMcp.Web.Hosting.Pages.HtmlPage.ContentSecurityPolicy,
+            TheSqlODataMcp.Web.Hosting.Pages.HtmlPage.ContentSecurityPolicyForRedirect("not a url"));
+    }
+
+    [Fact]
+    public void CanonicalOAuthUrlsAlwaysUseAsciiAuthority()
+    {
+        var canonical = TheSqlODataMcp.Web.Hosting.OAuth.GatewayOAuth.Canonical(new Uri("https://exämple.com/cb"));
+
+        Assert.Equal("https://xn--exmple-cua.com", canonical);
+        Assert.All(canonical, static character => Assert.True(character <= 0x7f));
+        Assert.Equal("http://[::1]:9000", TheSqlODataMcp.Web.Hosting.OAuth.GatewayOAuth.Canonical(new Uri("http://[::1]:9000/")));
+    }
+
+    [Fact]
     public async Task TheConsentPageAllowsFormsToItsOwnOriginAndTheClientsRedirectOriginOnly()
     {
         await using var fixture = await OAuthFixture.StartAsync();

@@ -309,6 +309,27 @@ public sealed class ODataTests
     [InlineData("/odata/sales_Customers?$skip=99999999999", 400, "odata.invalidQueryOption")]
     [InlineData("/odata/sales_Customers?$filter=Nope%20eq%201", 400, "odata.invalidQueryOption")]
     [InlineData("/odata/sales_Customers?$filter=Name%20eq", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$filter=", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$filter", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$filter=%20", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$filter=+", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$filter=%2B", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$select=", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$select", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$select=%20", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$select=+", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$select=%2B", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$select=%20+", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$orderby=", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$orderby", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$orderby=%20", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$orderby=+", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$count", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$count=", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$count=%20", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$count=+", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$top=", 400, "odata.invalidQueryOption")]
+    [InlineData("/odata/sales_Customers?$skip=", 400, "odata.invalidQueryOption")]
     [InlineData("/odata/sales_Customers?$select=Nope", 400, "odata.invalidQueryOption")]
     [InlineData("/odata/sales_Customers?$orderby=Nope", 400, "odata.invalidQueryOption")]
     [InlineData("/odata/sales_Customers?$filter=indexof(Name,'a')%20eq%201", 501, "odata.unsupportedFilter")]
@@ -334,6 +355,34 @@ public sealed class ODataTests
         Assert.Equal(status, (int)response.StatusCode);
         await AssertError(response, code);
         Assert.Empty(fixture.Captured);
+    }
+
+    [Fact]
+    public async Task ExplicitSelectAllAndCountFalseRemainValidOptions()
+    {
+        await using var fixture = await ODataFixture.StartAsync();
+        fixture.Respond(0);
+
+        using var all = await fixture.Client.GetAsync("/odata/sales_Customers?$select=*");
+        Assert.Equal(HttpStatusCode.OK, all.StatusCode);
+        Assert.Equal(9, Assert.Single(fixture.Captured).Select.Count);
+        fixture.Captured.Clear();
+
+        using var noCount = await fixture.Client.GetAsync("/odata/sales_Customers?$count=false");
+        Assert.Equal(HttpStatusCode.OK, noCount.StatusCode);
+        Assert.False(Assert.Single(fixture.Captured).IncludeTotalCount);
+    }
+
+    [Fact]
+    public async Task APlusSignIsNotTreatedAsAnEmptySelectValue()
+    {
+        await using var fixture = await ODataFixture.StartAsync();
+        fixture.Respond(1);
+
+        using var response = await fixture.Client.GetAsync("/odata/sales_Customers?$select=+Name");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["t.Name"], Assert.Single(fixture.Captured).Select.Select(static item => ((CqmFieldExpression)item.Expression).Field));
     }
 
     [Theory]

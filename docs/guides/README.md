@@ -12,7 +12,8 @@ Operator guides for the v1 gateway. Each states what was verified and what only 
 | [Operations](operations.md) | provision the read-only SQL login, tune limits, read logs, size and monitor the process |
 | [Troubleshooting](troubleshooting.md) | start from a symptom, a readiness reason or an error code |
 
-Links into `deploy/`, `docs/decisions/` and the backlog resolve in the repository; the archives ship only the guides, the
-security model, the OData profile, the CQM document, the capability reference and the release notes.
+Paths under `deploy/`, `docs/decisions/` and `docs/backlog.md` are named in code spans because they exist only in the
+source repository; the archives ship only the guides, the security model, the OData profile, the CQM document, the
+capability reference and the release notes. Repository-only scripts such as `eng/smoke-artifact.sh` are not in the archives.
 
 Related: [security model](../security.md), [OData profile](../odata.md), [Canonical Query Model](../cqm.md).

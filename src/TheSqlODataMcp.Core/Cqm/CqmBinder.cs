@@ -295,12 +295,24 @@ public static class CqmBinder
             return;
         }
 
-        if (!source.Entity.Fields.Any(candidate => string.Equals(candidate.Physical.Name, name, StringComparison.Ordinal)))
+        var boundField = source.Entity.Fields.FirstOrDefault(candidate => string.Equals(candidate.Physical.Name, name, StringComparison.Ordinal));
+        if (boundField is null)
         {
             errors.Add(new CqmValidationError(
                 CqmValidationErrorCodes.FieldNotFound,
                 $"{path}.field",
                 $"The field '{name}' does not exist on the exposed entity '{source.Entity.Physical.Identity}'."));
+            return;
+        }
+
+        if (boundField.Physical.CanonicalType == CanonicalScalarType.Unknown)
+        {
+            // Unknown-typed columns (xml, sql_variant, hierarchyid, spatial, unmapped user types) cannot be read with the
+            // bounded scalar readers; reject them before planning so no adapter can materialize an unbounded value.
+            errors.Add(new CqmValidationError(
+                CqmValidationErrorCodes.TypeUnknown,
+                $"{path}.field",
+                $"The field '{name}' on the exposed entity '{source.Entity.Physical.Identity}' has an unsupported scalar type and cannot be used."));
         }
     }
 

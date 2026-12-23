@@ -28,7 +28,7 @@ cp /var/lib/thesqlodatamcp/gateway.db.keys /backups/gateway-$(date +%F).db.keys
 ```
 
 No `sqlite3` binary? Python does the same: `sqlite3.connect(src).backup(sqlite3.connect(dst))`. This is the procedure
-`eng/smoke-artifact.sh` exercises (step 6).
+the repository-only `eng/smoke-artifact.sh` exercises (not shipped in the archive).
 
 **Docker Compose:** the control store lives in the `gateway-data` volume (named `<project>_gateway-data`, here
 `thesqlodatamcp_gateway-data`) and the gateway image has no `sqlite3`, so take a **cold** copy with a throwaway container:
@@ -66,7 +66,8 @@ missing simply authorize again; the catalog is rebuilt from the source and your 
 
 ### What a restore keeps
 
-Verified by `eng/smoke-artifact.sh` against a real SQL Server, on a restore of a cold copy and of an online backup:
+Verified by the repository-only `eng/smoke-artifact.sh` against a real SQL Server, on a restore of a cold copy and of an
+online backup (not shipped in the archive):
 
 | State | After the restore |
 | --- | --- |
@@ -88,5 +89,5 @@ authorize again, the catalog is rebuilt from the source and the bootstrap overla
 ## Rehearse it
 
 Do a restore on a spare host before you need it: copy a backup, start the gateway against it, call `/health/ready`, then run
-`eng/smoke_client.py resume` with a state file from before the backup, or simply connect a client you authorized earlier.
-The owner's checklist for this is in the [backlog](../backlog.md#uat--milestone-6-owner).
+`eng/smoke_client.py resume` (source repository only) with a state file from before the backup, or simply connect a client
+you authorized earlier. The owner's checklist for this is in the backlog (`docs/backlog.md`).

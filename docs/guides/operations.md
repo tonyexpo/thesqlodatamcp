@@ -7,7 +7,7 @@ enforces read-only in the database**: the gateway never relies on its own code t
 dedicated login and grant it the least it needs.
 
 ```sql
--- as a database owner; the sample script deploy/sample/sample-database.sql does exactly this
+-- as a database owner; sample/sample-database.sql in the archive (deploy/sample/sample-database.sql in the source repository) does exactly this
 CREATE LOGIN [gateway_reader] WITH PASSWORD = N'<strong password>', DEFAULT_DATABASE = [Sales], CHECK_POLICY = ON;
 USE [Sales];
 CREATE USER [gateway_reader] FOR LOGIN [gateway_reader];
@@ -38,16 +38,16 @@ Unknown sections and keys stop startup.
 | `Catalog:BootstrapMarkdownPath`, `…YamlPath`, `…Mode` | none, none, `ImportIfChanged` | [Catalog authoring](catalog-authoring.md) |
 | `Catalog:RetrySeconds` | 30 | Retry interval for source and control-store startup (1–3600) |
 | `Query:TimeoutSeconds` | 60 | Per-query deadline (1–3600) |
-| `Query:MaxRows` / `MaxPageSize` / `DefaultPageSize` | 10000 / 5000 / 100 | Row caps |
+| `Query:MaxRows` / `MaxPageSize` / `DefaultPageSize` | 10000 / 5000 / 100 | Row caps; `MaxRows` 1–1,000,000, `MaxPageSize` 1–5,000 (published CQM page limit), `DefaultPageSize` positive and ≤ `MaxPageSize` |
 | `Query:MaxResultBytes` | 10485760 | Bytes buffered per query (1 KiB–1 GiB) |
-| `Query:MaxConcurrentQueries` / `MaxQueuedQueries` | 8 / 64 | Execution permits and bounded queue; more is refused as busy. Permits × `MaxResultBytes` must not exceed 1 GiB. |
-| `Query:MaxJoins`, `MaxGroupByFields`, `MaxAggregates`, `MaxExpressionDepth` | 8, 12, 20, 20 | Structural limits |
+| `Query:MaxConcurrentQueries` / `MaxQueuedQueries` | 8 / 64 | Execution permits (1–100) and bounded queue (0–1,000); more is refused as busy. Permits × `MaxResultBytes` must not exceed 1 GiB. |
+| `Query:MaxJoins`, `MaxGroupByFields`, `MaxAggregates`, `MaxExpressionDepth` | 8, 12, 20, 20 | Structural limits: joins 0–8, groupBy 0–12 (published CQM maxima), aggregates 0–256, expression depth 1–31 (the fixed 64-level JSON boundary) |
 | `OAuth:*` | 60 min, 30 days, 100 | [OAuth setup](oauth-setup.md) |
 | `Admin:BootstrapToken` | empty (backoffice off) | 32–512 random characters |
-| `Hosting:PublicBaseUrl` | empty (OAuth and data routes off) | https URL clients use |
+| `Hosting:PublicBaseUrl` | empty (OAuth and data routes off) | ASCII https URL clients use (punycode for an IDN host) |
 | `Hosting:TrustForwardedHeaders`, `TrustedProxies`, `TrustedNetworks`, `ForwardedHeaderLimit` | false, none, none, 1 | Trust `X-Forwarded-*` only from these |
 | `Mcp:AllowedOrigins` | none | Browser origins allowed for MCP |
-| `OData:PageSize` | 1000 | Rows per OData page |
+| `OData:PageSize` | 1000 | Rows per OData page; at most `min(Query:MaxPageSize, Query:MaxRows) - 1` (the adapter reads one probe row) |
 | `Features:JsonApi`, `OData`, `Mcp`, `HttpQueryMethod` | all false | Adapters; switch on what you use |
 
 Kestrel settings (`Kestrel:Endpoints`, limits) and `ASPNETCORE_URLS` are standard ASP.NET Core.
@@ -71,7 +71,7 @@ A first start on an empty directory logs no error-level entries; if you see one,
 | `GET /health/ready` | Load balancer and monitoring: `200` once startup finished, `503` with a `reason` while it has not or while the control store is unusable. It reflects **startup and control-store state, not a later SQL Server outage**: after startup a source outage shows as `503 execution.sourceUnavailable` on data calls (monitor those, or add your own SQL probe). |
 
 - **One instance per control store**, on a local disk. A second instance on the same store is refused (`control-store-in-use`).
-- Sizing is not benchmarked in v1. Start with 1 vCPU and 1 GiB (the container limit in `deploy/docker-compose.yml`) and watch
+- Sizing is not benchmarked in v1. Start with 1 vCPU and 1 GiB (the container limit in `docker-compose.yml` in the archive, `deploy/docker-compose.yml` in the source repository) and watch
   memory: the bound that matters is `MaxConcurrentQueries × MaxResultBytes` of buffered results, capped at 1 GiB by validation.
 - Disk: the control store stays small (clients, tokens, revisions); the audit keeps the newest events only.
 - A full disk makes writing requests answer `503` with `Retry-After`; it recovers when space returns. Alert on disk space:
@@ -90,4 +90,5 @@ A first start on an empty directory logs no error-level entries; if you see one,
 ## Supply chain
 
 NuGet audit is on for every build; `THIRD-PARTY-NOTICES.md` lists what ships. Release archives carry a `SHA256SUMS`; verify
-it before installing. `eng/verify-supply-chain.sh` re-checks the dependency graph for known vulnerabilities (needs nuget.org).
+it before installing. `eng/verify-supply-chain.sh` in the source repository (not shipped in the archive) re-checks the
+dependency graph for known vulnerabilities (needs nuget.org).

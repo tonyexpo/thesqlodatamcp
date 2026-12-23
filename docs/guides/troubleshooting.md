@@ -21,7 +21,9 @@ thesqlodatamcp cannot start: the configuration is invalid.
 | `ControlStore:ConnectionString …` | A plain file path (`Data Source=/var/lib/thesqlodatamcp/gateway.db`), not in-memory, not a directory, not a `file:` URI. |
 | `Admin:BootstrapToken is too predictable / must be between 32 and 512 characters` | Generate one: `openssl rand -base64 48`. Leave it empty to disable the backoffice. |
 | `Hosting:PublicBaseUrl must use https …` | Use the https URL clients see. Plain http is accepted for loopback only. |
+| `Hosting:PublicBaseUrl must contain only ASCII characters …` | Use the punycode (`xn--…`) host form for an internationalized name. |
 | `Hosting:TrustForwardedHeaders requires an explicit … TrustedProxies or TrustedNetworks` | List your reverse proxy. |
+| `Query:MaxPageSize must be between 1 and 5000 …`, `Query:MaxJoins … 8`, `Query:MaxGroupByFields … 12`, `Query:MaxExpressionDepth … 31` | The value is above the published CQM/request-boundary cap; lower it. |
 | `Query:MaxConcurrentQueries x Query:MaxResultBytes must not exceed 1073741824` | Lower one of them. |
 
 Other failures: `Couldn't find a valid ICU package` on Linux → install `libicu` or set
@@ -41,7 +43,7 @@ keys are loaded, a catalog is active and the source is reachable (as the bootstr
 | --- | --- | --- |
 | `starting` | Startup is in progress | Wait; if it stays, read the log for the step that is stuck |
 | `security-store-starting` | The control store is being opened, migrated, keys loaded | Wait a few seconds |
-| `control-store-unavailable` | The SQLite file cannot be opened or written (missing directory, wrong owner, read-only volume, deleted, disk full) | Check the path, ownership (`0700` directory, service account), free space; it recovers by itself |
+| `control-store-unavailable` | The SQLite file cannot be opened or written (missing directory, wrong owner, read-only volume, deleted or corrupt) | Check the path and ownership (`0700` directory, service account); it recovers by itself. A full disk does not change readiness: writes answer `503 gateway.storeUnavailable` until space returns |
 | `security-key-mismatch` | The store holds encrypted state and the key file or `Security:MasterKey` is missing or wrong | [Restore the right key](backup-restore.md#the-key-file-is-missing-or-wrong); no restart needed |
 | `control-store-newer-than-binary` | The store was written by a newer gateway | Run the newer program, or restore a backup from this version ([upgrade](upgrade.md#roll-back)) |
 | `control-store-in-use` | Another process holds `<db>.lock` | Stop the other instance; this one becomes ready by itself |
@@ -59,6 +61,7 @@ code only.
 | Response | Cause and action |
 | --- | --- |
 | `401` + `WWW-Authenticate: Bearer` | No, expired or revoked token. Re-authorize ([OAuth setup](oauth-setup.md)). Tokens are accepted only in the `Authorization` header. |
+| `400 odata.invalidQueryOption` | An OData system query option has an empty, missing or blank value (for example `$filter=`, `$select=%20`, bare `$count`) or is outside the profile. Nothing is silently ignored. |
 | `404` on `/connect/*` or `/.well-known/*` | `Hosting:PublicBaseUrl` is not set: OAuth is disabled |
 | `429` | Rate limit (per client address) or the registration cap. Behind a proxy set `Hosting:TrustedProxies`, otherwise everyone shares one bucket. |
 | `503 gateway.notReady` + `Retry-After` | Not ready: see the reason above |
@@ -67,7 +70,7 @@ code only.
 | `503 execution.sourceUnavailable` / `504 execution.timeout` | SQL Server down, slow or blocked; `Query:TimeoutSeconds` |
 | `503 gateway.storeUnavailable` | The control store could not be written (often disk full); it recovers when space returns |
 | `413 request.tooLarge` | The request exceeds the body limit |
-| `422` with `errors[].code` | The query is invalid: the code and JSON pointer say where. `cqm.*` codes are listed in [the CQM contract](../cqm.md). `POST /api/v1/query/validate` checks a query without running it. |
+| `422` with `errors[].code` | The query is invalid: the code and JSON pointer say where. `cqm.typeUnknown` means a selected/filtered/joined column has an `unknown` type (`xml`, `sql_variant`, `hierarchyid`, spatial or unmapped) and cannot be used. `cqm.*` codes are described in [the CQM contract](../cqm.md). `POST /api/v1/query/validate` checks a query without running it. |
 | `execution.resultTooLarge` | One row exceeds `Query:MaxResultBytes` |
 | MCP browser client blocked | Add its origin to `Mcp:AllowedOrigins`; the default allows none |
 

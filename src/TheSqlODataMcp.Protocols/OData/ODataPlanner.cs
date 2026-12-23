@@ -73,6 +73,12 @@ internal static class ODataPlanner
         "$select", "$filter", "$orderby", "$top", "$skip", "$count", "$format",
     };
 
+    /// <summary>Supported options that must carry a non-blank value; an empty or absent value is an error, never "no option".</summary>
+    private static readonly HashSet<string> ValueRequiredOptions = new(StringComparer.Ordinal)
+    {
+        "$select", "$filter", "$orderby", "$top", "$skip", "$count",
+    };
+
     private static readonly HashSet<string> KnownUnsupportedOptions = new(StringComparer.Ordinal)
     {
         "$expand", "$search", "$apply", "$compute", "$levels", "$id", "$deltatoken", "$skiptoken", "$schemaversion", "$index", "$entity",
@@ -148,13 +154,13 @@ internal static class ODataPlanner
         }
         else if (query.ContainsKey("$filter"))
         {
-            where = Translate(() => parser.ParseFilter() is { } filter ? translator.TranslateFilter(filter.Expression) : null, "$filter");
+            where = Translate(() => parser.ParseFilter() is { } filter ? translator.TranslateFilter(filter.Expression) : throw Invalid("$filter"), "$filter");
         }
 
         var orderBy = new List<CqmOrderBy>();
         if (kind == ODataRequestKind.Collection && query.ContainsKey("$orderby"))
         {
-            var clause = Translate(() => parser.ParseOrderBy(), "$orderby");
+            var clause = Translate(() => parser.ParseOrderBy() ?? throw Invalid("$orderby"), "$orderby");
             for (var current = clause; current is not null; current = current.ThenBy)
             {
                 var expression = Translate(() => translator.Translate(current.Expression), "$orderby");
@@ -199,7 +205,7 @@ internal static class ODataPlanner
 
             if (query.ContainsKey("$count"))
             {
-                includeCount = Translate(() => parser.ParseCount(), "$count") == true;
+                includeCount = Translate(() => parser.ParseCount() ?? throw Invalid("$count"), "$count");
             }
         }
 
@@ -249,8 +255,8 @@ internal static class ODataPlanner
             return set.Properties;
         }
 
-        var clause = Translate(() => parser.ParseSelectAndExpand(), "$select");
-        if (clause is null || clause.AllSelected)
+        var clause = Translate(() => parser.ParseSelectAndExpand() ?? throw Invalid("$select"), "$select");
+        if (clause.AllSelected)
         {
             return set.Properties;
         }
@@ -366,13 +372,34 @@ internal static class ODataPlanner
         {
             var equals = pair.IndexOf('=', StringComparison.Ordinal);
             var name = Uri.UnescapeDataString(equals < 0 ? pair : pair[..equals]);
-            if (name.StartsWith('$') && !result.TryAdd(name, equals < 0 ? string.Empty : pair[(equals + 1)..]))
+            if (!name.StartsWith('$'))
+            {
+                continue;
+            }
+
+            var rawValue = equals < 0 ? string.Empty : pair[(equals + 1)..];
+            if (ValueRequiredOptions.Contains(name) && (equals < 0 || IsBlankQueryValue(rawValue)))
+            {
+                throw new ODataRequestException(400, ODataErrorCodes.InvalidQueryOption, $"The {name} query option requires a value.", name);
+            }
+
+            if (!result.TryAdd(name, rawValue))
             {
                 throw new ODataRequestException(400, ODataErrorCodes.InvalidQueryOption, "A system query option may appear only once.", name.Length <= 20 ? name : null);
             }
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// OData's parser treats a plus sign as a space in query option values, so a value made only of plus
+    /// signs, percent-encoded spaces or decoded plus signs is blank too ($select=+ must not select every field).
+    /// </summary>
+    private static bool IsBlankQueryValue(string rawValue)
+    {
+        var decoded = Uri.UnescapeDataString(rawValue).Replace('+', ' ');
+        return string.IsNullOrWhiteSpace(decoded);
     }
 
     private static void RejectOptions(string rawQuery, HashSet<string> allowed, string pathName)

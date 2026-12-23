@@ -28,7 +28,8 @@ public sealed class SampleDeploymentSqlServerIntegrationTests
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
         await using var fixture = await SqlServerReportingCatalogFixture.CreateAsync(timeout.Token);
-        var password = $"Tsql!aA1_{Convert.ToHexString(RandomNumberGenerator.GetBytes(12))}";
+        // Include an apostrophe: sqlcmd substitutes -v values textually and the script must keep the password literal.
+        var password = $"Tsql!aA1_'{Convert.ToHexString(RandomNumberGenerator.GetBytes(12))}";
         await DropAsync(fixture.MasterConnectionString, timeout.Token);
         try
         {
@@ -190,7 +191,7 @@ public sealed class SampleDeploymentSqlServerIntegrationTests
         script = script
             .Replace("$(SampleDatabase)", Database, StringComparison.Ordinal)
             .Replace("$(ReaderLogin)", ReaderLogin, StringComparison.Ordinal)
-            .Replace("$(ReaderPassword)", password, StringComparison.Ordinal);
+            .Replace("$(ReaderPassword)", password.Replace("'", "''", StringComparison.Ordinal), StringComparison.Ordinal);
         await using var connection = new SqlConnection(masterConnection);
         await connection.OpenAsync(cancellationToken);
         foreach (var batch in SqlServerFixtureGoSplitter.Split(script))

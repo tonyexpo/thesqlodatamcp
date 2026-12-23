@@ -16,9 +16,9 @@ Upgrades replace the program; the control store migrates itself. v1 runs one ins
 6. Check: `/health/ready` is `200`, `/admin` shows the expected catalog revision, and a client you authorized before the
    upgrade still works (tokens and revocations persist across versions).
 
-`eng/smoke-artifact.sh` rehearses steps 3 to 6 against a real SQL Server with the same archive extracted twice
-(a *same-version* upgrade). It cannot prove a *version-to-version* upgrade until a second release exists: rehearse that on a
-copy of your backup before the production upgrade.
+The repository-only `eng/smoke-artifact.sh` (not shipped in the archive) rehearses steps 3 to 6 against a real SQL Server
+with the same archive extracted twice (a *same-version* upgrade). It cannot prove a *version-to-version* upgrade until a
+second release exists: rehearse that on a copy of your backup before the production upgrade.
 
 ## Compatibility rules
 
