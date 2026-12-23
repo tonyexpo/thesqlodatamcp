@@ -7,7 +7,7 @@ enforces read-only in the database**: the gateway never relies on its own code t
 dedicated login and grant it the least it needs.
 
 ```sql
--- as a database owner; the sample script deploy/sample/sample-database.sql does exactly this
+-- as a database owner; sample/sample-database.sql in the archive (deploy/sample/sample-database.sql in the source repository) does exactly this
 CREATE LOGIN [gateway_reader] WITH PASSWORD = N'<strong password>', DEFAULT_DATABASE = [Sales], CHECK_POLICY = ON;
 USE [Sales];
 CREATE USER [gateway_reader] FOR LOGIN [gateway_reader];
@@ -71,7 +71,7 @@ A first start on an empty directory logs no error-level entries; if you see one,
 | `GET /health/ready` | Load balancer and monitoring: `200` once startup finished, `503` with a `reason` while it has not or while the control store is unusable. It reflects **startup and control-store state, not a later SQL Server outage**: after startup a source outage shows as `503 execution.sourceUnavailable` on data calls (monitor those, or add your own SQL probe). |
 
 - **One instance per control store**, on a local disk. A second instance on the same store is refused (`control-store-in-use`).
-- Sizing is not benchmarked in v1. Start with 1 vCPU and 1 GiB (the container limit in `deploy/docker-compose.yml`) and watch
+- Sizing is not benchmarked in v1. Start with 1 vCPU and 1 GiB (the container limit in `docker-compose.yml` in the archive, `deploy/docker-compose.yml` in the source repository) and watch
   memory: the bound that matters is `MaxConcurrentQueries × MaxResultBytes` of buffered results, capped at 1 GiB by validation.
 - Disk: the control store stays small (clients, tokens, revisions); the audit keeps the newest events only.
 - A full disk makes writing requests answer `503` with `Retry-After`; it recovers when space returns. Alert on disk space:

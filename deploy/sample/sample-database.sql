@@ -7,7 +7,7 @@
 --     -v SampleDatabase=GatewaySample ReaderLogin=gateway_reader ReaderPassword="<a strong password>"
 --
 -- ReaderPassword is substituted textually into a SQL string literal: write every single quote as two single quotes
--- in the passed value (O'Brien is passed as O''Brien). deploy/sample/init-sample.sh performs this escaping
+-- in the passed value (O'Brien is passed as O''Brien). init-sample.sh next to this script performs this escaping
 -- automatically.
 --
 -- It creates the database, two schemas, five tables, one view, a few hundred rows, and a read-only login that

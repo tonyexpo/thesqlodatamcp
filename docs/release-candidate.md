@@ -19,6 +19,7 @@ Related: [release notes](release-notes.md), [capabilities](capabilities.md), [cl
 | Initial Windows archive SHA-256 | `727f6ee1be1a4bd505e6fba1dd18e787fbff9f0f5bcdfd3a0f992d48484152cd` (initial `aafee77` build only — **superseded, do not publish**) |
 | Final archive SHA-256 | Pending: rebuild with `eng/publish-artifacts.sh 1.0.0-rc.1` from the final merged/tagged commit and record both hashes before publishing |
 | Reproducibility | Initial `aafee77` archives were built twice with identical `SHA256SUMS`; the final rebuild must repeat that check at the release commit |
+| Rebuild prerequisites | `eng/publish-artifacts.sh` needs `zip` for the Windows archive (not installed on this VM), NuGet cache or nuget.org access, and SDK 10.0.110+ (SDK 10.0.116 built the cloud initial archives, SDK 10.0.110 verified the fix candidate); run it on the owner build host at the final commit |
 
 Only `docs/security.md`, `docs/odata.md`, `docs/cqm.md`, `docs/capabilities.md`, `docs/release-notes.md` and the guides are
 shipped in the archives. The build embeds the source revision in the assemblies, so a rebuild at a different commit (a merge
@@ -33,8 +34,9 @@ The initial full suites ran on `3ff2caadf28f5d1edaa78c775e3afc4ef9cac486`; the f
 in six Markdown files (no code, test or script); build, formatter, Markdown links, both archives and the Linux smoke were
 rerun on the frozen commit, and the adversarial QA round 2 passed on `82a3a70`. That evidence belongs to the superseded
 initial build. The post-RC fix candidate `366e203` passed a fresh adversarial QA round with **PASS_WITH_MINORS** (no P0/P1;
-one residual P2 on plus-only OData option values and one P3 test-coverage gap, both fixed in `2a52fc2`, which gets its own
-delta QA round). Final gate counts on `2a52fc2` are below and in [status.md](status.md) and the PR #21 STOP report.
+one residual P2 on plus-only OData option values and one P3 test-coverage gap, both fixed in `2a52fc2`). The final delta QA
+on `963a6e2` also returned **PASS_WITH_MINORS** (no P0/P1; five P3 documentation/test findings fixed in the final PR #21
+commit). Final gate counts are below and in [status.md](status.md) and the PR #21 STOP report.
 
 | Gate (initial `aafee77` build) | Result |
 | --- | --- |
@@ -53,11 +55,11 @@ delta QA round). Final gate counts on `2a52fc2` are below and in [status.md](sta
 | Gate | Result |
 | --- | --- |
 | Restore and build (`dotnet build thesqlodatamcp.slnx --no-restore`, warnings are errors, NuGet audit on) | 0 warnings, 0 errors |
-| Non-SQL tests (`Category!=SqlServerIntegration`) | 1,091 pass, 0 fail, 0 skip (Core 293, Integration 542, Persistence 82, Protocol 1, SqlServer 173); host tests ran with `TMPDIR=/dev/shm` because this shared VM's ext4 root disk intermittently stalls (WC-12) |
+| Non-SQL tests (`Category!=SqlServerIntegration`) | 1,092 pass, 0 fail, 0 skip (Core 293, Integration 543, Persistence 82, Protocol 1, SqlServer 173); host tests ran with `TMPDIR=/dev/shm` because this shared VM's ext4 root disk intermittently stalls (WC-12) |
 | Real SQL Server (local SQL Server 2025 `17.0.5075.4`, tmpfs data directory, serialized `-m:1`) | 26 pass, 0 fail, 0 skip (1m53s) |
 | Fixture-static | 3 pass |
 | `dotnet format --verify-no-changes`, Markdown links (repository and archive-shipped docs), supply chain (no vulnerable packages; xunit 2.9.3 legacy notice informational), third-party notices current | pass |
-| Adversarial QA | Post-RC QA on `fb26c1f`: FAIL (WC-01 P1, WC-02/03/04 P2, WC-05…WC-12 P3/docs); fix-candidate QA on `366e203`: PASS_WITH_MINORS (no P0/P1; QA-R1-01/02 fixed in `2a52fc2`); final delta QA row in [qa-status.md](qa-status.md) |
+| Adversarial QA | Post-RC QA on `fb26c1f`: FAIL (WC-01 P1, WC-02/03/04 P2, WC-05…WC-12 P3/docs); fix-candidate QA on `366e203`: PASS_WITH_MINORS (no P0/P1; QA-R1-01/02 fixed in `2a52fc2`); final delta QA on `963a6e2`: PASS_WITH_MINORS (no P0/P1; QA-R2-01…05 P3 fixed in the final commit); details in [qa-status.md](qa-status.md) |
 | Artifacts and Linux smoke | Not run on the final candidate: the initial `aafee77` archives/smoke are superseded; rebuild both archives and rerun smoke at the tagged/merged commit after owner merge |
 
 Archives are not built at a final tag until the owner merges PR #21; the initial `aafee77` hashes must not be published.

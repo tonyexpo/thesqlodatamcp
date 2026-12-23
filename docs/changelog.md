@@ -20,9 +20,10 @@
   reader password quoting, install overlay ordering, client matrix references, ADR 0029 row) and the WC-06…WC-12 P3s
   were recorded as post-v1 deferrals. QA: initial post-RC round FAIL (WC-01 P1 + WC-02/03/04 P2 + P3/docs); fix-candidate
   round on `366e203` PASS_WITH_MINORS (no P0/P1; QA-R1-01 plus-only option and QA-R1-02 test coverage fixed in
-  `2a52fc2`); final delta QA recorded in qa-status. Gates on `2a52fc2`: build 0 warnings/0 errors, 1,091 non-SQL pass
-  (Core 293, Integration 542, Persistence 82, Protocol 1, SqlServer 173), real SQL 26/26 on local SQL Server 2025
-  17.0.5075.4 serialized, fixture-static 3, format/links/supply-chain/notices clean. Dependabot PRs: the six major bumps
+  `2a52fc2`); final delta QA on `963a6e2` PASS_WITH_MINORS (no P0/P1; QA-R2-01…05 P3 fixed in the final commit). Gates on
+  the final code: build 0 warnings/0 errors, 1,092 non-SQL pass (Core 293, Integration 543, Persistence 82, Protocol 1,
+  SqlServer 173), real SQL 26/26 on local SQL Server 2025 17.0.5075.4 serialized, fixture-static 3,
+  format/links/supply-chain/notices clean. Dependabot PRs: the six major bumps
   were closed with reasons; the minor/patch group is left for owner validation after baseline/notices updates.
 - Milestone 6 / SQL-17 (2026-12-22, release candidate `1.0.0-rc.1`, frozen commit `aafee77`, merged as PR #13 `fb26c1f` on 2026-12-23): the capability
   reference (`docs/capabilities.md`), release notes, client and security matrix and the release-candidate record with the §29

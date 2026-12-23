@@ -9,7 +9,7 @@ Current state only; history is in [changelog.md](changelog.md).
 | --- | --- |
 | Milestone | 6 — hardening and v1 release: PR #13 (SQL-15…17) merged as `fb26c1f`; post-RC QA fixes in PR #21; owner UAT and release decision pending |
 | Last implemented work | Post-RC QA fixes WC-01 (P1) and WC-02/03/04 (P2) on `fix/post-rc-qa` (PR #21), code candidate `2a52fc2`; docs/guides realigned (WC-05); record in [release-candidate.md](release-candidate.md) and [changelog.md](changelog.md) |
-| Pending QA | Final delta QA on the PR #21 candidate (`2a52fc2` + docs commit) — verdict recorded in [qa-status.md](qa-status.md) and the PR report |
+| Pending QA | None — final delta QA on `963a6e2` returned PASS_WITH_MINORS (no P0/P1); P3 QA-R2-01…05 fixed in the final PR #21 commit; records in [qa-status.md](qa-status.md) |
 | Next steps | Owner: review and merge PR #21; decide Dependabot #16; run the Milestone 4/5/6 UAT lists; decide the licence review; tag `v1.0.0-rc.1` at the final merged commit and rebuild both archives there, recording new hashes |
 | Owner decision needed | Merge PR #21; Dependabot #16 (minor/patch group after baseline/notices update); tag and release `v1.0.0-rc.1`; licence review of `Microsoft.Identity.Client.NativeInterop`; choose the second desktop MCP client (ADR 0017 item 3) |
 | Authorized work | Post-RC QA fixes (WC-01…WC-05) — complete in PR #21 |
@@ -22,11 +22,11 @@ Current state only; history is in [changelog.md](changelog.md).
 | Gate | Result | SHA |
 | --- | --- | --- |
 | Build (`dotnet build thesqlodatamcp.slnx --no-restore`, warnings are errors, NuGet audit on) | 0 warnings, 0 errors | `2a52fc2` |
-| Non-SQL tests (`Category!=SqlServerIntegration`) | 1,091 pass, 0 fail, 0 skip (Core 293, Integration 542, Persistence 82, Protocol 1, SqlServer 173) | `2a52fc2` |
+| Non-SQL tests (`Category!=SqlServerIntegration`) | 1,092 pass, 0 fail, 0 skip (Core 293, Integration 543, Persistence 82, Protocol 1, SqlServer 173) | final PR #21 commit |
 | Formatter, Markdown links, supply chain, third-party notices | pass (no vulnerable packages; xunit 2.9.3 legacy notice informational) | `2a52fc2` |
 | Fixture-static | 3 pass | `2a52fc2` |
 | Real SQL Server (local SQL Server 2025 17.0.5075.4, serialized `-m:1`) | 26 pass, 0 fail, 0 skip | `2a52fc2` |
-| Post-RC QA | Fix candidate `366e203`: PASS_WITH_MINORS (no P0/P1; QA-R1-01/02 fixed in `2a52fc2`); final delta QA on the final PR #21 candidate | `366e203`, `2a52fc2` |
+| Post-RC QA | Fix candidate `366e203`: PASS_WITH_MINORS (no P0/P1; QA-R1-01/02 fixed in `2a52fc2`); final delta QA `963a6e2`: PASS_WITH_MINORS (no P0/P1; QA-R2-01…05 P3 fixed in final commit) | `366e203`, `963a6e2` |
 | Artifacts `1.0.0-rc.1` and Linux smoke | Initial `aafee77` build/smoke (115 checks) is superseded by PR #21; rebuild and smoke at the final tagged commit after owner merge | `aafee77` (initial) |
 | GitHub Actions | manual-only (D-03); local gates are the oracle | — |
 
@@ -41,7 +41,7 @@ Current state only; history is in [changelog.md](changelog.md).
 | SQL-15 (hardening) | DONE — UAT pending (ADR 0028, [security.md](security.md)) |
 | SQL-16 (packaging, guides) | DONE — UAT pending (artifacts, Compose, sample, [guides](guides/README.md)) |
 | SQL-17 (release candidate) | DONE — UAT pending (merged in PR #13 `fb26c1f`; [release-candidate.md](release-candidate.md), [capabilities.md](capabilities.md), [release-notes.md](release-notes.md)) |
-| Post-RC QA fixes (PR #21) | FIXED WC-01…WC-05 in `366e203`, `c20f81f`, `b85284f`, `2a52fc2`; WC-06…WC-12 deferred post-v1; QA PASS_WITH_MINORS, delta QA pending; owner merge pending |
+| Post-RC QA fixes (PR #21) | FIXED WC-01…WC-05 and QA-R1/QA-R2 P3s in `366e203`…final commit; WC-06…WC-12 deferred post-v1; both QA rounds PASS_WITH_MINORS (no P0/P1); owner merge pending |
 
 ## Open findings
 

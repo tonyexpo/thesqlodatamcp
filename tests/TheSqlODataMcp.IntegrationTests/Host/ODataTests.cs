@@ -387,6 +387,7 @@ public sealed class ODataTests
 
     [Theory]
     [InlineData("sales_Customers", "CustomerId eq 1")]
+    [InlineData("sales_Customers", "CustomerId in (1,2,3)")]
     [InlineData("sales_Customers", "Name ne null")]
     [InlineData("sales_Customers", "Balance eq null or Balance gt 10.5")]
     [InlineData("sales_Customers", "not Active")]
