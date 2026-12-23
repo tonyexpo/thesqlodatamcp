@@ -12,7 +12,7 @@ Related: [release notes](release-notes.md), [capabilities](capabilities.md), [cl
 | --- | --- |
 | Version | `1.0.0-rc.1` (archive names `thesqlodatamcp-1.0.0-rc.1-linux-x64.tar.gz` and `…-win-x64.zip`) |
 | Initial frozen source commit | `aafee77d62a4747dbb5d04828fd36e6ee0d25445` on `claude/inspiring-cannon-x2874p` (Milestone 6 delivery, merged in PR #13 `fb26c1f`) |
-| Post-RC QA fix branch | `fix/post-rc-qa` (PR #21), fix candidate `366e203c21a762d457a1f29dc1c37c936d74ae43` plus the docs realignment and later gate commits on the same PR |
+| Post-RC QA fix branch | `fix/post-rc-qa` (PR #21), initial fix candidate `366e203c21a762d457a1f29dc1c37c936d74ae43`, follow-up code candidate `2a52fc2ad570255eac23cf91e69a68c906b1c937` plus the docs realignment and gate record commits on the same PR |
 | Release commit | Not chosen yet: the owner merges PR #21 with a merge commit, then tags and rebuilds there |
 | SDK and runtime | .NET SDK 10.0.116 for the initial cloud build; fix candidate verified locally with SDK 10.0.110 (`global.json` 10.0.110 `latestPatch`), self-contained runtime bundled in the archives |
 | Initial Linux archive SHA-256 | `f863ec4cc61e504b61f812c27559a206996d7edcd250b0a5e2ea0f3f091450b4` (initial `aafee77` build only — **superseded, do not publish**) |
@@ -32,8 +32,9 @@ record their new hashes here.
 The initial full suites ran on `3ff2caadf28f5d1edaa78c775e3afc4ef9cac486`; the frozen commit `aafee77` differs from it only
 in six Markdown files (no code, test or script); build, formatter, Markdown links, both archives and the Linux smoke were
 rerun on the frozen commit, and the adversarial QA round 2 passed on `82a3a70`. That evidence belongs to the superseded
-initial build. The post-RC fix candidate `366e203` and its docs/gate follow-up are under a fresh adversarial QA round; final
-gate counts and real-SQL runs on a clean local SQL Server are recorded in [status.md](status.md) and the PR #21 STOP report.
+initial build. The post-RC fix candidate `366e203` passed a fresh adversarial QA round with **PASS_WITH_MINORS** (no P0/P1;
+one residual P2 on plus-only OData option values and one P3 test-coverage gap, both fixed in `2a52fc2`, which gets its own
+delta QA round). Final gate counts on `2a52fc2` are below and in [status.md](status.md) and the PR #21 STOP report.
 
 | Gate (initial `aafee77` build) | Result |
 | --- | --- |
@@ -47,9 +48,19 @@ gate counts and real-SQL runs on a clean local SQL Server are recorded in [statu
 | Artifacts | both archives verified against `SHA256SUMS`; built twice with identical hashes (initial build only; superseded by PR #21) |
 | Not run | Docker build and run, the Compose sample profile, the Windows archive, real desktop clients, a real browser, HTTPS through a reverse proxy: owner UAT |
 
-The fix candidate gates (build, non-SQL, real SQL on a local SQL Server, fixture-static, formatter, links, notices, artifact
-rebuild/smoke) are run on the post-RC branch and recorded in [status.md](status.md) when complete; archives are not built at
-a final tag until the owner merges PR #21.
+### Post-RC fix candidate gates (`2a52fc2`)
+
+| Gate | Result |
+| --- | --- |
+| Restore and build (`dotnet build thesqlodatamcp.slnx --no-restore`, warnings are errors, NuGet audit on) | 0 warnings, 0 errors |
+| Non-SQL tests (`Category!=SqlServerIntegration`) | 1,091 pass, 0 fail, 0 skip (Core 293, Integration 542, Persistence 82, Protocol 1, SqlServer 173); host tests ran with `TMPDIR=/dev/shm` because this shared VM's ext4 root disk intermittently stalls (WC-12) |
+| Real SQL Server (local SQL Server 2025 `17.0.5075.4`, tmpfs data directory, serialized `-m:1`) | 26 pass, 0 fail, 0 skip (1m53s) |
+| Fixture-static | 3 pass |
+| `dotnet format --verify-no-changes`, Markdown links (repository and archive-shipped docs), supply chain (no vulnerable packages; xunit 2.9.3 legacy notice informational), third-party notices current | pass |
+| Adversarial QA | Post-RC QA on `fb26c1f`: FAIL (WC-01 P1, WC-02/03/04 P2, WC-05…WC-12 P3/docs); fix-candidate QA on `366e203`: PASS_WITH_MINORS (no P0/P1; QA-R1-01/02 fixed in `2a52fc2`); final delta QA row in [qa-status.md](qa-status.md) |
+| Artifacts and Linux smoke | Not run on the final candidate: the initial `aafee77` archives/smoke are superseded; rebuild both archives and rerun smoke at the tagged/merged commit after owner merge |
+
+Archives are not built at a final tag until the owner merges PR #21; the initial `aafee77` hashes must not be published.
 
 GitHub Actions is manual-only (decision D-03) and was not run: the local gates above are the evidence.
 

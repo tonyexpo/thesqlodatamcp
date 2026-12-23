@@ -20,10 +20,10 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 <p><a href="status.md">status.md</a> · <a href="backlog.md">Backlog</a> · <a href="AI_DATA_GATEWAY_HANDOFF.md">Handoff</a> · <a href="architecture.md">Architecture</a> · <a href="decisions.md">Decisions</a> · <a href="qa-status.md">QA status</a> · <a href="changelog.md">Changelog</a></p></header>
 
 <div class="grid">
-<div class="card"><h2>Last work</h2><div class="metric warn">PR #21</div><span class="muted">Post-RC QA fixes: WC-01 P1 and WC-02/03/04 P2 fixed in <code>366e203</code>; docs realignment (WC-05); base PR #13 merged at <code>fb26c1f</code></span></div>
-<div class="card"><h2>Tests</h2><div class="metric ok">QA PENDING</div><span class="muted">Post-RC gates on the PR #21 branch are in progress; initial PR #13 gates were 1,055 non-SQL, real SQL 25/25, smoke 115 checks</span></div>
-<div class="card"><h2>Verification</h2><div class="metric ok">LOCAL GATES</div><span class="muted">GitHub Actions manual only (D-03)</span></div>
-<div class="card"><h2>Findings</h2><div class="metric warn">QA PENDING</div><span class="muted">Post-RC QA found WC-01 (P1), WC-02/03/04 (P2), fixed with tests; WC-06…WC-12 P3 deferred post-v1; docs realigned (WC-05)</span></div>
+<div class="card"><h2>Last work</h2><div class="metric warn">PR #21</div><span class="muted">Post-RC QA fixes: WC-01 P1 and WC-02/03/04 P2 fixed in <code>2a52fc2</code>; docs realignment (WC-05); base PR #13 merged at <code>fb26c1f</code></span></div>
+<div class="card"><h2>Tests</h2><div class="metric ok">1,091</div><span class="muted">Non-SQL pass (Core 293, Integration 542, Persistence 82, Protocol 1, SqlServer 173); real SQL 26/26 on local SQL Server 2025; fixture-static 3; final artifact rebuild/smoke pending owner merge/tag</span></div>
+<div class="card"><h2>Verification</h2><div class="metric ok">LOCAL GATES</div><span class="muted">Build 0 warnings, format, links, supply chain, notices pass; GitHub Actions manual only (D-03)</span></div>
+<div class="card"><h2>Findings</h2><div class="metric ok">No P0/P1</div><span class="muted">Fix candidate QA PASS_WITH_MINORS (P2 plus-only option and P3 test gap fixed in <code>2a52fc2</code>; delta QA pending); WC-01…WC-05 fixed; WC-06…WC-12 deferred post-v1</span></div>
 </div>
 
 <div class="split">
@@ -34,7 +34,7 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 <tr><td>4</td><td>SQL-09–11 OAuth, backoffice</td><td class="warn">DONE — UAT pending (merged, PR #11)</td></tr>
 <tr><td>5</td><td>SQL-12–14 OData, MCP, equivalence</td><td class="warn">DONE — UAT pending (merged, PR #12)</td></tr>
 <tr><td>6</td><td>SQL-15–17 hardening, packaging, release</td><td class="warn">PR #13 merged (<code>fb26c1f</code>); post-RC QA fixes in PR #21; UAT pending</td></tr>
-<tr><td>Post-RC QA</td><td>WC-01…WC-05 fixed in PR #21 (<code>366e203</code> + docs); WC-06…WC-12 deferred</td><td class="warn">Awaiting owner review/merge</td></tr>
+<tr><td>Post-RC QA</td><td>WC-01…WC-05 fixed in PR #21 (<code>366e203</code>, <code>c20f81f</code>, <code>b85284f</code>, <code>2a52fc2</code>); WC-06…WC-12 deferred</td><td class="warn">QA PASS_WITH_MINORS; delta QA pending; awaiting merge</td></tr>
 </tbody></table></div></section>
 <section><h2>Your queue</h2><table><tbody>
 <tr><td>PR #21</td><td>Review and merge the post-RC QA fixes and docs realignment; the release candidate record is <a href="release-candidate.md">release-candidate.md</a>. The initial <code>aafee77</code> archive hashes are superseded.</td></tr>
@@ -47,6 +47,7 @@ td:first-child{font-weight:700}.scroll{overflow:auto}code{color:#ddd5ff}footer{m
 <section><h2>Open findings</h2><div class="scroll" tabindex="0" role="region" aria-label="Open findings"><table><thead><tr><th>ID</th><th>Severity</th><th>Target</th><th>Summary</th></tr></thead><tbody>
 <tr><td>S16-BODY</td><td>P2</td><td>post-v1 / UAT</td><td>Read-time body cap not provable on TestServer; proven on real Kestrel by the artifact smoke; a real-Kestrel test is open</td></tr>
 <tr><td>WC-06…WC-12</td><td>P3</td><td>post-v1</td><td>Post-RC deferrals: OData unsupported-form status, parse error totals, MCP 413 cache header, corrupt-key readiness reason, RFC 8707 narrowing, flaky smoke check, contended host-test timeouts</td></tr>
+<tr><td>QA-R1-01/02</td><td>P2/P3</td><td>PR #21</td><td>Fixed in <code>2a52fc2</code>: plus-only OData option values rejected; unknown-field unit test covers all positions</td></tr>
 <tr><td>S17-*</td><td>P3</td><td>post-v1</td><td>Archive file modes, a registration store fault answers 400, shipped docs not tied to code by a test, startup message cosmetics</td></tr>
 <tr><td>S15-*, S16-*</td><td>P3</td><td>post-v1</td><td>Operational P3s, test-strength gaps, configuration edge cases, floating SDK image tag, notices gate and legal review</td></tr>
 <tr><td>M4/M5 remainders</td><td>P2/P3</td><td>post-v1</td><td>Re-deferred with reasons in the backlog; reopen on evidence</td></tr>

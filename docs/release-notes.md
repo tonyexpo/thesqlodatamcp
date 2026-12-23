@@ -28,7 +28,7 @@ that come only from the catalog. Callers never send SQL.
 ## Changes after the first RC build
 
 An independent post-release-candidate QA round found one P1 and three P2 defects; they are fixed in the post-RC branch
-(PR #21) after the initial frozen candidate build:
+(PR #21, code candidate `2a52fc2`; fix-candidate QA PASS_WITH_MINORS with no P0/P1) after the initial frozen candidate build:
 
 - Unknown-typed catalog columns (`xml`, `sql_variant`, `hierarchyid`, spatial, unmapped) are rejected with
   `422 cqm.typeUnknown` in every query position instead of being read outside the bounded byte budget.

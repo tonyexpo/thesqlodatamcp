@@ -3,22 +3,27 @@
 ## [Unreleased]
 
 ### Fixed
-- Post-RC QA fixes (2026-12-23, PR #21, fix candidate `366e203`): independent QA of the merged RC found one P1 and three
+- Post-RC QA fixes (2026-12-23, PR #21, fix candidate `366e203`, follow-up `2a52fc2`): independent QA of the merged RC found one P1 and three
   P2 defects, fixed with regression tests. Unknown-typed catalog columns (`xml`, `sql_variant`, `hierarchyid`, spatial,
   unmapped) are rejected with `cqm.typeUnknown` in every query position before the executor can read them outside the
   bounded byte budget (Core binder/type checker, JSON API, real-SQL test). OData system query options with an empty,
-  missing or blank value (`$filter=`, `$select=%20`, `$orderby=`, bare `$count`, `$top=`, `$skip=`) answer
-  `400 odata.invalidQueryOption` instead of being silently ignored; `$select=*` and `$count=false` remain valid. Startup
-  validation refuses `Query:MaxPageSize` above 5,000, `Query:MaxJoins` above 8, `Query:MaxGroupByFields` above 12 and
-  `Query:MaxExpressionDepth` above 31 (the reachable bound under the fixed 64-level JSON guard), while `OData:PageSize`
-  stays below `min(MaxPageSize, MaxRows)`. Dynamic registration refuses non-ASCII redirect URIs and startup refuses a
-  non-ASCII `Hosting:PublicBaseUrl` (punycode accepted); OAuth issuer/challenge URLs and the consent CSP render an ASCII
-  authority only, so an IDN value cannot raise a 500 on `/connect/authorize`. Docs and guides were realigned after the
-  PR #13 merge (status/QA/changelog/release record, Q3-07/Q3-13 states, troubleshooting disk-full wording, archive links
-  to repository-only scripts/paths, archive guide references, `appsettings.json` `MaxQueuedQueries`, sample reader
-  password quoting, install overlay ordering, client matrix references, ADR 0029 row) and the WC-06…WC-12 P3s were
-  recorded as post-v1 deferrals. Dependabot PRs: the six major bumps were closed with reasons; the minor/patch group is
-  left for owner validation. Gates and the adversarial QA verdict on the final branch are recorded in the PR / status.
+  missing or blank value (`$filter=`, `$select=%20`, `$orderby=`, bare `$count`, `$top=`, `$skip=`, and plus-only/`%2B`
+  values) answer `400 odata.invalidQueryOption` instead of being silently ignored; `$select=*`, `$select=+Name` and
+  `$count=false` remain valid. Startup validation refuses `Query:MaxPageSize` above 5,000, `Query:MaxJoins` above 8,
+  `Query:MaxGroupByFields` above 12 and `Query:MaxExpressionDepth` above 31 (the reachable bound under the fixed 64-level
+  JSON guard), while `OData:PageSize` stays below `min(MaxPageSize, MaxRows)`. Dynamic registration refuses non-ASCII
+  redirect URIs and startup refuses a non-ASCII `Hosting:PublicBaseUrl` (punycode accepted); OAuth issuer/challenge URLs
+  and the consent CSP render an ASCII authority only, and a non-ASCII authorize `redirect_uri` is refused directly before
+  consent or a redirect header, so an IDN value cannot raise a 500 on `/connect/authorize`. Docs and guides were realigned
+  after the PR #13 merge (status/QA/changelog/release record, Q3-07/Q3-13 states, troubleshooting disk-full wording,
+  archive links to repository-only scripts/paths, archive guide references, `appsettings.json` `MaxQueuedQueries`, sample
+  reader password quoting, install overlay ordering, client matrix references, ADR 0029 row) and the WC-06…WC-12 P3s
+  were recorded as post-v1 deferrals. QA: initial post-RC round FAIL (WC-01 P1 + WC-02/03/04 P2 + P3/docs); fix-candidate
+  round on `366e203` PASS_WITH_MINORS (no P0/P1; QA-R1-01 plus-only option and QA-R1-02 test coverage fixed in
+  `2a52fc2`); final delta QA recorded in qa-status. Gates on `2a52fc2`: build 0 warnings/0 errors, 1,091 non-SQL pass
+  (Core 293, Integration 542, Persistence 82, Protocol 1, SqlServer 173), real SQL 26/26 on local SQL Server 2025
+  17.0.5075.4 serialized, fixture-static 3, format/links/supply-chain/notices clean. Dependabot PRs: the six major bumps
+  were closed with reasons; the minor/patch group is left for owner validation after baseline/notices updates.
 - Milestone 6 / SQL-17 (2026-12-22, release candidate `1.0.0-rc.1`, frozen commit `aafee77`, merged as PR #13 `fb26c1f` on 2026-12-23): the capability
   reference (`docs/capabilities.md`), release notes, client and security matrix and the release-candidate record with the §29
   crosswalk. The archives now ship the capability reference and the release notes, and the artifact smoke checks that the shipped
